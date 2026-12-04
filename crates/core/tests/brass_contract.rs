@@ -1,6 +1,8 @@
 use agent_desktop_core::{
     CursorOverlayStyle, Point, Rect,
-    cursor_overlay::{CursorTooltip, CursorTooltipState, compute_tooltip_placement},
+    cursor_overlay::{
+        CursorTooltip, CursorTooltipState, compute_tooltip_placement, parse_board_seal_path,
+    },
 };
 
 #[test]
@@ -193,5 +195,67 @@ fn locked_policy_two_thousand_seeds() {
                 .code,
             agent_desktop_core::ErrorCode::PolicyDenied
         );
+    }
+}
+
+#[test]
+fn board_128_seal_path_validation_and_env_plumbing() {
+    if std::env::var_os("SEAL_PATH_WORKER").is_none() {
+        let valid_ok = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "board_128_seal_path_validation_and_env_plumbing"])
+            .env("SEAL_PATH_WORKER", "valid")
+            .env("AGENT_DESKTOP_AGENT_ICON", "ash")
+            .env("AGENT_DESKTOP_AGENT_SEAL_PATH", "M7 7V17H17V12H12V7H17")
+            .status()
+            .unwrap()
+            .success();
+        assert!(valid_ok);
+        let invalid_ok = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "board_128_seal_path_validation_and_env_plumbing"])
+            .env("SEAL_PATH_WORKER", "invalid")
+            .env("AGENT_DESKTOP_AGENT_ICON", "ash")
+            .env("AGENT_DESKTOP_AGENT_SEAL_PATH", "M0 0L24 24")
+            .status()
+            .unwrap()
+            .success();
+        assert!(invalid_ok);
+        return;
+    }
+
+    assert_eq!(
+        parse_board_seal_path("M7 7V17H17V12H12V7H17"),
+        Some(vec![
+            (7, 7),
+            (7, 17),
+            (17, 17),
+            (17, 12),
+            (12, 12),
+            (12, 7),
+            (17, 7),
+        ])
+    );
+    for bad in [
+        "",
+        "M7 7",
+        "M7 7H12V12",
+        "M7 7H7V12H17",
+        "M7 7H18V12H17",
+        "m7 7v17h17v12",
+        "M7 7V17H17V12Z",
+        "M7 7L17 17H12V7",
+        "M7 7H12V12H7V7",
+    ] {
+        assert_eq!(parse_board_seal_path(bad), None, "must reject {bad:?}");
+    }
+
+    let tip = CursorTooltip::from_env("agent-ash", CursorTooltipState::Clicking);
+    if std::env::var("SEAL_PATH_WORKER").as_deref() == Ok("valid") {
+        assert_eq!(tip.seal_path.as_deref(), Some("M7 7V17H17V12H12V7H17"));
+        let json = serde_json::to_string(&tip).unwrap();
+        assert!(json.contains("\"seal_path\":\"M7 7V17H17V12H12V7H17\""));
+    } else {
+        assert_eq!(tip.seal_path, None);
+        let json = serde_json::to_string(&tip).unwrap();
+        assert!(!json.contains("seal_path"));
     }
 }

@@ -7,6 +7,8 @@ pub struct CursorTooltip {
     pub agent_id: String,
     pub name: String,
     pub seal: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seal_path: Option<String>,
     pub state: CursorTooltipState,
     pub action: String,
     pub detail: Option<String>,
@@ -47,6 +49,7 @@ impl CursorTooltip {
             agent_id: agent_id.into(),
             name: agent_id.into(),
             seal: "fallback".into(),
+            seal_path: None,
             state,
             action: truncate_words(&action, 64),
             detail: if secure {
@@ -71,6 +74,9 @@ impl CursorTooltip {
             .unwrap_or_else(|| agent_id.into());
         tooltip.seal =
             std::env::var("AGENT_DESKTOP_AGENT_ICON").unwrap_or_else(|_| "fallback".into());
+        tooltip.seal_path = std::env::var("AGENT_DESKTOP_AGENT_SEAL_PATH")
+            .ok()
+            .filter(|raw| parse_board_seal_path(raw).is_some());
         tooltip.card_id = std::env::var("AGENT_DESKTOP_CARD_ID").ok();
         tooltip.card_title = std::env::var("AGENT_DESKTOP_CARD_TITLE")
             .ok()
@@ -104,4 +110,41 @@ pub fn truncate_words(text: &str, max_chars: usize) -> String {
     }
     out.push('…');
     out
+}
+
+fn parse_grid_coord(rest: &str) -> Option<(u8, &str)> {
+    if let Some(after) = rest.strip_prefix("12") {
+        Some((12, after))
+    } else if let Some(after) = rest.strip_prefix("17") {
+        Some((17, after))
+    } else if let Some(after) = rest.strip_prefix('7') {
+        Some((7, after))
+    } else {
+        None
+    }
+}
+
+/// Strictly validates Board 128 canonical one-stroke seal paths (`M<x> <y>([HV]<n>)+`)
+/// on the 3x3 `{7, 12, 17}` grid inside `0 0 24 24` (`3..=8` orthogonal non-zero strokes).
+pub fn parse_board_seal_path(raw: &str) -> Option<Vec<(u8, u8)>> {
+    let rest = raw.strip_prefix('M')?;
+    let (mut x, rest) = parse_grid_coord(rest)?;
+    let rest = rest.strip_prefix(' ')?;
+    let (mut y, mut rest) = parse_grid_coord(rest)?;
+    let mut points = vec![(x, y)];
+    while !rest.is_empty() {
+        let (cmd, after_cmd) = rest.split_at(1);
+        let (next, after_num) = parse_grid_coord(after_cmd)?;
+        match cmd {
+            "H" if next != x => x = next,
+            "V" if next != y => y = next,
+            _ => return None,
+        }
+        if points.len() >= 9 || points.contains(&(x, y)) {
+            return None;
+        }
+        points.push((x, y));
+        rest = after_num;
+    }
+    (points.len() >= 4).then_some(points)
 }

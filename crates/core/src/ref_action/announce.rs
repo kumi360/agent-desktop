@@ -142,6 +142,7 @@ pub(super) fn tooltip(
     let defaults = CursorTooltip::from_env(&tooltip.agent_id, state);
     tooltip.name = defaults.name;
     tooltip.seal = defaults.seal;
+    tooltip.seal_path = defaults.seal_path;
     tooltip.card_id = defaults.card_id;
     tooltip.card_title = defaults.card_title;
     tooltip

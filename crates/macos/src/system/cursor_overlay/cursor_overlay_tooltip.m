@@ -20,8 +20,68 @@ static NSColor *ADTooltipColor(unsigned rgb, CGFloat alpha) {
 - (BOOL)canBecomeMainWindow { return NO; }
 @end
 
+static BOOL ADReadSealCoord(const char **cursor, int *outVal) {
+    const char *p = *cursor;
+    if (p[0] == '1' && p[1] == '2') { *outVal = 12; *cursor = p + 2; return YES; }
+    if (p[0] == '1' && p[1] == '7') { *outVal = 17; *cursor = p + 2; return YES; }
+    if (p[0] == '7') { *outVal = 7; *cursor = p + 1; return YES; }
+    return NO;
+}
+
+static NSArray<NSNumber *> *ADParseSealPath(NSString *raw) {
+    if (![raw isKindOfClass:NSString.class] || raw.length < 10 || raw.length > 64) return nil;
+    const char *p = raw.UTF8String;
+    if (!p || *p != 'M') return nil;
+    p++;
+    int x = 0, y = 0;
+    if (!ADReadSealCoord(&p, &x) || *p != ' ') return nil;
+    p++;
+    if (!ADReadSealCoord(&p, &y)) return nil;
+    int xs[9], ys[9];
+    size_t count = 1;
+    xs[0] = x; ys[0] = y;
+    while (*p != '\0') {
+        char cmd = *p++;
+        int next = 0;
+        if (!ADReadSealCoord(&p, &next)) return nil;
+        if (cmd == 'H' && next != x) { x = next; }
+        else if (cmd == 'V' && next != y) { y = next; }
+        else { return nil; }
+        if (count >= 9) return nil;
+        for (size_t i = 0; i < count; i++) {
+            if (xs[i] == x && ys[i] == y) return nil;
+        }
+        xs[count] = x; ys[count] = y;
+        count++;
+    }
+    if (count < 4) return nil;
+    NSMutableArray<NSNumber *> *coords = [NSMutableArray arrayWithCapacity:count * 2];
+    for (size_t i = 0; i < count; i++) {
+        [coords addObject:@(xs[i])];
+        [coords addObject:@(ys[i])];
+    }
+    return coords;
+}
+
+bool agent_desktop_cursor_parse_seal_path(const char *raw, double *out_xy, size_t max_pairs, size_t *out_pairs) {
+    @autoreleasepool {
+        if (!raw) return false;
+        NSString *text = [NSString stringWithUTF8String:raw];
+        NSArray<NSNumber *> *coords = ADParseSealPath(text);
+        if (!coords) return false;
+        size_t pairs = coords.count / 2;
+        if (out_pairs) *out_pairs = pairs;
+        if (out_xy) {
+            size_t limit = pairs < max_pairs ? pairs : max_pairs;
+            for (size_t i = 0; i < limit * 2; i++) out_xy[i] = [coords[i] doubleValue];
+        }
+        return true;
+    }
+}
+
 @interface ADSealView : NSView
 @property NSString *seal;
+@property NSString *sealPath;
 @property NSString *name;
 @property NSString *state;
 @end
@@ -51,9 +111,17 @@ static NSColor *ADTooltipColor(unsigned rgb, CGFloat alpha) {
         @"vex":@[@7,@7,@17,@7,@17,@12,@7,@12,@7,@17],
         @"maren":@[@7,@12,@7,@17,@17,@17,@17,@7,@12,@7,@12,@12],
         @"iris":@[@7,@7,@12,@7,@12,@12,@7,@12,@7,@17,@12,@17]};
-    NSArray *line=paths[self.seal];
+    NSString *key=[self.seal isKindOfClass:NSString.class] ? self.seal.lowercaseString : @"";
+    NSArray *line=paths[key];
+    if (!line) {
+        NSString *rawPath=[self.sealPath isKindOfClass:NSString.class] && self.sealPath.length
+            ? self.sealPath
+            : NSProcessInfo.processInfo.environment[@"AGENT_DESKTOP_AGENT_SEAL_PATH"];
+        line=ADParseSealPath(rawPath);
+    }
     if (line) {
         CGContextSetStrokeColorWithColor(ctx,cream.CGColor);
+        CGContextSetLineCap(ctx,kCGLineCapSquare);
         CGContextMoveToPoint(ctx,[line[0] doubleValue],[line[1] doubleValue]);
         for (NSUInteger i=2;i+1<line.count;i+=2) CGContextAddLineToPoint(ctx,[line[i] doubleValue],[line[i+1] doubleValue]);
         CGContextStrokePath(ctx);
@@ -134,7 +202,9 @@ static void ADTooltipLayout(void) {
     NSString *state=ADTooltipData[@"state"]?:@"starting";
     CGFloat sealSize=ADTooltipCollapsed?18:20;
     ADSealView *seal=[[ADSealView alloc] initWithFrame:NSMakeRect(ADTooltipCollapsed?6:10,h-(ADTooltipCollapsed?23:30),sealSize,sealSize)];
-    seal.seal=ADTooltipData[@"seal"]; seal.name=name; seal.state=ADTooltipCollapsed?@"done":state; seal.wantsLayer=YES;
+    seal.seal=ADTooltipData[@"seal"];
+    seal.sealPath=[ADTooltipData[@"seal_path"] isKindOfClass:NSString.class] ? ADTooltipData[@"seal_path"] : nil;
+    seal.name=name; seal.state=ADTooltipCollapsed?@"done":state; seal.wantsLayer=YES;
     BOOL acting=[@[@"starting",@"moving",@"clicking",@"typing",@"reading"] containsObject:state];
     if (!ADTooltipCollapsed && [state isEqual:@"starting"]) seal.layer.opacity=.55;
     if (acting && !ADTooltipCollapsed && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {

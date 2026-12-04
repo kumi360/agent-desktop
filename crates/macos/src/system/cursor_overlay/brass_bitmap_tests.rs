@@ -1,5 +1,11 @@
 unsafe extern "C" {
     fn agent_desktop_brass_bitmap(pixels: *mut u8, side: usize, angle: f64) -> bool;
+    fn agent_desktop_cursor_parse_seal_path(
+        raw: *const std::ffi::c_char,
+        out_xy: *mut f64,
+        max_pairs: usize,
+        out_pairs: *mut usize,
+    ) -> bool;
 }
 
 #[test]
@@ -111,5 +117,40 @@ fn approved_native_cursor_and_tooltip_measurements() {
             tooltip.contains(measurement),
             "missing tooltip measurement: {measurement}"
         );
+    }
+}
+
+#[test]
+fn native_objc_seal_path_parser_validates_board_128_paths() {
+    let valid = std::ffi::CString::new("M7 7V17H17V12H12V7H17").unwrap();
+    let mut xy = [0.0_f64; 18];
+    let mut pairs = 0_usize;
+    let ok = unsafe {
+        agent_desktop_cursor_parse_seal_path(valid.as_ptr(), xy.as_mut_ptr(), 9, &mut pairs)
+    };
+    assert!(ok);
+    assert_eq!(pairs, 7);
+    assert_eq!(
+        &xy[..14],
+        &[
+            7.0, 7.0, 7.0, 17.0, 17.0, 17.0, 17.0, 12.0, 12.0, 12.0, 12.0, 7.0, 17.0, 7.0
+        ]
+    );
+
+    for bad in [
+        "",
+        "M7 7",
+        "M7 7H12V12",
+        "M7 7H7V12H17",
+        "M7 7H18V12H17",
+        "M7 7L17 17H12V7",
+        "M7 7V17H17V12Z",
+        "M7 7H12V12H7V7",
+    ] {
+        let c = std::ffi::CString::new(bad).unwrap();
+        let rejected = unsafe {
+            agent_desktop_cursor_parse_seal_path(c.as_ptr(), xy.as_mut_ptr(), 9, &mut pairs)
+        };
+        assert!(!rejected, "Obj-C parser must reject {bad:?}");
     }
 }

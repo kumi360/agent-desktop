@@ -139,31 +139,41 @@ fn mcp_session_bootstraps_enabled_cursor_manifest_and_exits_within_2s_with_infli
         .env("AGENT_DESKTOP_HOME", &state_root)
         .env("AGENT_DESKTOP_POLICY_LOCK", "headless")
         .env("AGENT_DESKTOP_AGENT_NAME", "Kite")
+        .env("AGENT_DESKTOP_CURSOR", "off")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
 
-    {
-        let mut stdin = child.stdin.take().unwrap();
-        stdin
-            .write_all(
-                b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}\n\
-                  {\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"desktop_wait\",\"arguments\":{\"ms\":30000}}}\n",
-            )
-            .unwrap();
-        stdin.flush().unwrap();
-    }
+    let mut stdin = child.stdin.take().unwrap();
+    let stdout = child.stdout.take().unwrap();
+    let mut reader = std::io::BufReader::new(stdout);
+    stdin
+        .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}\n")
+        .unwrap();
+    stdin.flush().unwrap();
+    let mut init_line = String::new();
+    std::io::BufRead::read_line(&mut reader, &mut init_line).unwrap();
+    assert!(
+        init_line.contains("\"id\":1"),
+        "unexpected init: {init_line}"
+    );
+
+    stdin
+        .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"desktop_wait\",\"arguments\":{\"ms\":30000}}}\n")
+        .unwrap();
+    stdin.flush().unwrap();
+    drop(stdin);
 
     let started = Instant::now();
-    let output = child.wait_with_output().unwrap();
+    let status = child.wait().unwrap();
     let elapsed = started.elapsed();
     assert!(
         elapsed.as_millis() <= 2_000,
         "mcp with in-flight 30s wait must exit <= 2s on EOF, took {}ms",
         elapsed.as_millis()
     );
-    assert!(output.status.success(), "clean EOF exit expected");
+    assert!(status.success(), "clean EOF exit expected");
 
     let manifest_path = state_root
         .join("sessions")
