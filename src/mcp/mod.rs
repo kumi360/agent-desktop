@@ -216,7 +216,7 @@ impl Server {
         let params = message.get("params").cloned().unwrap_or_else(|| json!({}));
         let result = self.handle_with_activity(&id, method, &params, |command| {
             if activity_events() && let Ok(cue) = serde_json::from_str::<Value>(command) {
-                write_line(out, &json!({ "jsonrpc": "2.0", "method": "desktop/active", "params": { "requestId": id, "command": cue["command"], "index": cue["index"], "ending": cue["ending"] } }));
+                write_line(out, &json!({ "jsonrpc": "2.0", "method": "desktop/active", "params": { "requestId": id, "command": cue["command"], "index": cue["index"], "ending": cue["ending"], "confirmed": cue["confirmed"] } }));
             }
         });
         if method == "tools/call" && !self.calls.finish(&id) {

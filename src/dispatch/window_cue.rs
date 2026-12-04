@@ -34,6 +34,9 @@ pub(super) fn before_at(
     window_id: Option<&str>,
     narration: &str,
 ) -> Option<Rect> {
+    if super::managed_activity::managed() {
+        return None;
+    }
     context.overlay_key()?;
     let bounds = lookup(adapter, app, window_id)?;
     present_window_cue(adapter, context, &bounds, narration);

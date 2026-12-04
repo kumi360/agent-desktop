@@ -4,7 +4,9 @@ use agent_desktop_core::session::{self, SessionManifest};
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+const FAREWELL_RETIRE_GRACE_MS: u64 = agent_desktop_core::CURSOR_FAREWELL_HOLD_MS + 1_200;
 
 /// Which file this process was started from, so it can tell when a new
 /// build has been installed over it.
@@ -63,6 +65,12 @@ pub(super) fn retire_other_overlays(session_id: &str) {
     ) else {
         return;
     };
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_millis())
+        .ok()
+        .and_then(|elapsed| u64::try_from(elapsed).ok())
+        .unwrap_or(0);
     for socket in overlay_sockets(&directories) {
         let Some(name) = socket.file_name().and_then(|name| name.to_str()) else {
             continue;
@@ -74,14 +82,15 @@ pub(super) fn retire_other_overlays(session_id: &str) {
         let known = matches.next();
         let ambient =
             super::endpoint::belongs_to_session(&root, name, agent_desktop_core::AMBIENT_CURSOR_ID);
-        let may_retire = (ambient || known.is_some_and(retirable_session))
-            && matches.all(retirable_session)
+        let expired = |manifest: &SessionManifest| retirable_session(manifest, now);
+        let may_retire = (ambient || known.is_some_and(expired))
+            && matches.all(expired)
             && known.is_none_or(|manifest| {
                 session::read_manifest(&manifest.id)
                     .ok()
                     .flatten()
                     .as_ref()
-                    .is_some_and(retirable_session)
+                    .is_some_and(expired)
             });
         match overlay_owner(&socket) {
             Owner::Live(pid) if !current && may_retire => {
@@ -102,10 +111,14 @@ pub(super) fn retire_other_overlays(session_id: &str) {
     }
 }
 
-fn retirable_session(manifest: &SessionManifest) -> bool {
-    manifest.ended_at.is_some()
-        || !manifest.cursor_overlay.is_enabled()
-        || !manifest.cursor_overlay.is_multi_agent()
+fn retirable_session(manifest: &SessionManifest, now: u64) -> bool {
+    if !manifest.cursor_overlay.is_enabled() {
+        return true;
+    }
+    manifest.ended_at.map_or_else(
+        || !manifest.cursor_overlay.is_multi_agent(),
+        |ended| now.saturating_sub(ended) >= FAREWELL_RETIRE_GRACE_MS,
+    )
 }
 
 pub(super) fn is_overlay_socket_name(name: &str) -> bool {

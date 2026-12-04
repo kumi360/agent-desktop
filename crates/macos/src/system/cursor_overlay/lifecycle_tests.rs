@@ -107,10 +107,15 @@ fn active_multi_agent_manifest_preserves_live_peer_until_it_ends() {
             .unwrap()
             .with_multi_agent(true),
     };
-    assert!(!retirable_session(&manifest));
+    assert!(!retirable_session(&manifest, 2));
     manifest.ended_at = Some(2);
-    assert!(retirable_session(&manifest));
+    assert!(!retirable_session(&manifest, 2));
+    assert!(!retirable_session(
+        &manifest,
+        2 + FAREWELL_RETIRE_GRACE_MS - 1
+    ));
+    assert!(retirable_session(&manifest, 2 + FAREWELL_RETIRE_GRACE_MS));
     manifest.ended_at = None;
     manifest.cursor_overlay = manifest.cursor_overlay.with_multi_agent(false);
-    assert!(retirable_session(&manifest));
+    assert!(retirable_session(&manifest, 2));
 }

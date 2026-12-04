@@ -63,12 +63,12 @@ pub(super) fn begin(
     adapter: &dyn PlatformAdapter,
     context: &CommandContext,
     batch_index: Option<usize>,
-) -> Result<(), AppError> {
+) -> Result<Option<DeferredActivity>, AppError> {
     if !managed() || !counted(cmd) {
-        return Ok(());
+        return Ok(None);
     }
     let (Some(session_id), Some(agent_id)) = (context.session_id(), context.agent_id()) else {
-        return Ok(());
+        return Ok(None);
     };
     let dir = agent_desktop_core::session::session_dir(session_id)?;
     let _lock = FileLock::acquire(
@@ -90,12 +90,87 @@ pub(super) fn begin(
     let control = CursorOverlayControl::enable(session_id.to_owned(), config.style().clone())
         .with_agent_id(Some(agent_id.to_owned()))
         .with_opening_tooltip(tooltip);
-    adapter.update_cursor_overlay(&control)?;
-    eprintln!(
-        "OPENBOT_DESKTOP_ACTIVE {}",
-        serde_json::json!({ "command": cmd.name(), "index": batch_index })
-    );
-    Ok(())
+    let activity = DeferredActivity {
+        control,
+        command: cmd.name(),
+        index: batch_index,
+    };
+    if requires_delivery_confirmation(cmd) {
+        Ok(Some(activity))
+    } else {
+        activity.show(adapter, false)?;
+        Ok(None)
+    }
+}
+
+pub(super) struct DeferredActivity {
+    control: CursorOverlayControl,
+    command: &'static str,
+    index: Option<usize>,
+}
+
+impl DeferredActivity {
+    fn show(&self, adapter: &dyn PlatformAdapter, confirmed: bool) -> Result<(), AppError> {
+        adapter.update_cursor_overlay(&self.control)?;
+        eprintln!(
+            "OPENBOT_DESKTOP_ACTIVE {}",
+            serde_json::json!({ "command": self.command, "index": self.index, "confirmed": confirmed })
+        );
+        Ok(())
+    }
+
+    pub(super) fn finish(
+        self,
+        adapter: &dyn PlatformAdapter,
+        result: &Result<serde_json::Value, AppError>,
+    ) {
+        if delivered(result) {
+            let _ = self.show(adapter, true);
+        }
+    }
+}
+
+fn delivered(result: &Result<serde_json::Value, AppError>) -> bool {
+    use agent_desktop_core::DeliverySemantics;
+    match result {
+        Ok(report) => report["disposition"]["delivery"] != "not_delivered",
+        Err(AppError::Adapter(error)) => matches!(
+            error.disposition,
+            DeliverySemantics::DeliveredVerified | DeliverySemantics::DeliveredUnverified
+        ),
+        Err(_) => false,
+    }
+}
+
+fn requires_delivery_confirmation(cmd: &Commands) -> bool {
+    matches!(
+        cmd,
+        Commands::CloseApp(_)
+            | Commands::MoveWindow(_)
+            | Commands::ResizeWindow(_)
+            | Commands::Minimize(_)
+            | Commands::Maximize(_)
+            | Commands::Restore(_)
+    )
+}
+
+#[cfg(test)]
+#[test]
+fn denied_or_unperformed_operations_do_not_confirm_activity() {
+    use agent_desktop_core::{AdapterError, DeliverySemantics, ErrorCode};
+    use serde_json::json;
+    assert!(!delivered(&Err(AdapterError::new(
+        ErrorCode::PolicyDenied,
+        "Fixture denial"
+    )
+    .with_disposition(DeliverySemantics::not_delivered())
+    .into())));
+    assert!(!delivered(&Ok(
+        json!({ "disposition": { "delivery": "not_delivered" } })
+    )));
+    assert!(delivered(&Ok(
+        json!({ "disposition": { "delivery": "delivered_verified" } })
+    )));
 }
 
 #[derive(serde::Deserialize)]

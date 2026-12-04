@@ -77,7 +77,7 @@ fn dispatch_command(
     } else {
         context.command_scope(cmd.name())?
     };
-    managed_activity::begin(&cmd, adapter, context, batch_index)?;
+    let deferred_activity = managed_activity::begin(&cmd, adapter, context, batch_index)?;
     if managed_activity::managed() {
         crate::command_policy::headless_lock::check_command(&cmd, context.is_headed())?;
     }
@@ -155,6 +155,9 @@ fn dispatch_command(
     };
     if let Some(session_id) = overlay_session {
         let _ = adapter.update_cursor_overlay(&CursorOverlayControl::show(session_id));
+    }
+    if let Some(activity) = deferred_activity {
+        activity.finish(adapter, &result);
     }
     scope.complete(&result)?;
     result
