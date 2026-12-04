@@ -305,3 +305,20 @@ pub(super) fn external_stop_requested() -> bool {
     std::env::var_os("AGENT_DESKTOP_CURSOR_STOP_FILE")
         .is_some_and(|path| std::path::Path::new(&path).exists())
 }
+
+pub(super) fn external_done_requested() -> bool {
+    std::env::var_os("AGENT_DESKTOP_CURSOR_DONE_FILE")
+        .is_some_and(|path| std::path::Path::new(&path).exists())
+}
+
+pub(super) fn check_forced_exit(at: Option<&agent_desktop_core::Point>) -> bool {
+    if super::tooltip::stopped() || external_stop_requested() {
+        super::session_flow::stopped(at);
+        return true;
+    }
+    if external_done_requested() {
+        super::session_flow::farewell(at, true);
+        return true;
+    }
+    owner_gone()
+}

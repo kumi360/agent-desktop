@@ -8,6 +8,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 const TERMINATE_GRACE: Duration = Duration::from_secs(3);
+const HEADLESS_TERMINATE_GRACE: Duration = Duration::from_millis(800);
 const EXIT_POLL: Duration = Duration::from_millis(20);
 
 /// Output pipes of a started call.
@@ -92,6 +93,32 @@ impl Calls {
         }
     }
 
+    pub(super) fn cancel_all_sync(&self) {
+        let mut children = Vec::new();
+        {
+            let mut calls = self.lock();
+            for slot in calls.values_mut() {
+                if let Slot::Running(child) = std::mem::replace(slot, Slot::Cancelled) {
+                    children.push(child);
+                }
+            }
+        }
+        for child in &children {
+            let _ = request_exit(child);
+        }
+        let deadline = Instant::now() + Duration::from_millis(300);
+        while !children.is_empty() && Instant::now() < deadline {
+            children.retain_mut(|child| !matches!(child.try_wait(), Ok(Some(_)) | Err(_)));
+            if !children.is_empty() {
+                std::thread::sleep(EXIT_POLL);
+            }
+        }
+        for mut child in children {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+
     fn lock(&self) -> MutexGuard<'_, HashMap<String, Slot>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -102,7 +129,12 @@ impl Calls {
 /// (Windows) it kills at once.
 fn terminate(mut child: Child) {
     if request_exit(&child) {
-        let deadline = Instant::now() + TERMINATE_GRACE;
+        let grace = if agent_desktop_core::InteractionPolicy::headless_locked() {
+            HEADLESS_TERMINATE_GRACE
+        } else {
+            TERMINATE_GRACE
+        };
+        let deadline = Instant::now() + grace;
         while Instant::now() < deadline {
             match child.try_wait() {
                 Ok(Some(_)) => return,

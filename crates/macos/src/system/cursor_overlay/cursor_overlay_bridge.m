@@ -318,11 +318,13 @@ void agent_desktop_cursor_overlay_fade_out(double seconds) {
             double eased = 1.0 - done * done * (3.0 - 2.0 * done);
             ADCursorWindow.alphaValue = eased;
             ADBubbleWindow.alphaValue = eased;
+            ADTooltipSetAlpha(eased);
             ADPump(app);
             [NSThread sleepForTimeInterval:0.012];
         }
         [ADCursorWindow orderOut:nil];
         [ADBubbleWindow orderOut:nil];
+        ADTooltipHide();
         ADCaretStop();
         ADOrbTrailClear();
         ADCodexReset();
@@ -340,6 +342,7 @@ void agent_desktop_cursor_overlay_hide(void) {
     ADCaretStop();
     [ADCursorWindow orderOut:nil];
     [ADBubbleWindow orderOut:nil];
+    ADTooltipHide();
     [ADRipple orderOut:nil];
     ADHighlightStop();
     ADTrailStop();
@@ -423,6 +426,7 @@ static void ADHold(NSApplication *app, double seconds) {
     while (CACurrentMediaTime() < until) {
         ADOrbTrailTick();
         ADCodexTick();
+        ADTooltipTick();
         ADPump(app);
         [NSThread sleepForTimeInterval:0.012];
     }

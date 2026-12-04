@@ -57,15 +57,9 @@ static NSColor *ADTooltipColor(unsigned rgb, CGFloat alpha) {
         CGContextMoveToPoint(ctx,[line[0] doubleValue],[line[1] doubleValue]);
         for (NSUInteger i=2;i+1<line.count;i+=2) CGContextAddLineToPoint(ctx,[line[i] doubleValue],[line[i+1] doubleValue]);
         CGContextStrokePath(ctx);
-    } else {
-        NSString *initial=self.name.length ? [[self.name substringToIndex:[self.name rangeOfComposedCharacterSequenceAtIndex:0].length] uppercaseString] : @"?";
-        NSDictionary *attrs=@{NSFontAttributeName:[NSFont systemFontOfSize:12 weight:NSFontWeightSemibold],NSForegroundColorAttributeName:cream};
-        NSSize size=[initial sizeWithAttributes:attrs];
-        [initial drawAtPoint:NSMakePoint((24-size.width)/2,(24-size.height)/2) withAttributes:attrs];
     }
-    [ADTooltipColor(0x1E1813,1) setStroke];
-    NSBezierPath *cut=[NSBezierPath bezierPath]; [cut moveToPoint:NSMakePoint(17,1)]; [cut lineToPoint:NSMakePoint(23,7)]; cut.lineWidth=2.5; [cut stroke];
-    [cream setFill]; [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(18.5,18.5,3,3)] fill];
+    [ADTooltipColor(0xF6EFE2,1) setFill];
+    [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(18.5,18.5,3,3)] fill];
     CGContextRestoreGState(ctx);
 }
 @end
@@ -99,6 +93,8 @@ static NSString *ADTooltipFit(NSString *text, CGFloat width, CGFloat size) {
     return @"…";
 }
 
+static void ADTooltipLayout(void);
+
 @interface ADTooltipStopTarget : NSObject
 - (void)stop:(id)sender;
 @end
@@ -109,9 +105,12 @@ static NSString *ADTooltipFit(NSString *text, CGFloat width, CGFloat size) {
     NSString *path=NSProcessInfo.processInfo.environment[@"AGENT_DESKTOP_STOP_SIGNAL_FILE"];
     if (path.length) [@"stopped_by_user\n" writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil];
     ADTooltipStoppedAt=CACurrentMediaTime();
+    ADTooltipHovered=NO;
     NSMutableDictionary *stopped=[ADTooltipData mutableCopy];
     stopped[@"state"]=@"stopped"; stopped[@"action"]=@"Stopped by you"; stopped[@"detail"]=NSNull.null;
     ADTooltipData=stopped;
+    ADTooltipLayout();
+    ADTooltipWindow.ignoresMouseEvents=YES;
 }
 @end
 static ADTooltipStopTarget *ADTooltipStop;
@@ -144,7 +143,11 @@ static void ADTooltipLayout(void) {
         breath.timingFunction=[CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
         [seal.layer addAnimation:breath forKey:@"breathing"];
     }
-    if ([state isEqual:@"waiting_permission"]) seal.layer.transform=CATransform3DMakeRotation(-4*M_PI/180,0,0,1);
+    if ([state isEqual:@"waiting_permission"]) {
+        seal.layer.anchorPoint=CGPointMake(0.5,0.5);
+        seal.layer.position=CGPointMake(NSMidX(seal.frame),NSMidY(seal.frame));
+        seal.layer.transform=CATransform3DMakeRotation(-4*M_PI/180,0,0,1);
+    }
     [view addSubview:seal];
     ADTooltipText(name,NSMakeRect(ADTooltipCollapsed?32:38,h-(ADTooltipCollapsed?23:30),ADTooltipCollapsed?w-44:w-116,ADTooltipCollapsed?18:20),ADTooltipCollapsed?13:15,NSFontWeightBold,ADTooltipColor(0xF6EFE2,242.0/255));
     if (ADTooltipCollapsed) return;
@@ -180,10 +183,11 @@ static void ADTooltipLayout(void) {
 
 void agent_desktop_cursor_tooltip(const char *json, const double *rect, double x, double y) {
     @autoreleasepool {
-        if (!json || !rect || ADTooltipStoppedAt>0) return;
+        if (!json || !rect) return;
         NSData *data=[[@(json) description] dataUsingEncoding:NSUTF8StringEncoding];
         NSDictionary *decoded=[NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
         if (![decoded isKindOfClass:NSDictionary.class]) return;
+        if (ADTooltipStoppedAt>0 && ![decoded[@"state"] isEqual:@"stopped"]) return;
         ADTooltipData=decoded; ADTooltipUpdated=CACurrentMediaTime(); ADTooltipCollapsed=[decoded[@"collapsed"] boolValue];
         double mainHeight=CGDisplayBounds(CGMainDisplayID()).size.height;
         NSRect frame=NSMakeRect(rect[0],mainHeight-rect[1]-rect[3],rect[2],rect[3]);
@@ -222,11 +226,12 @@ void ADTooltipTick(void) {
     BOOL inStop=NSPointInRect(local,ADTooltipStopFrame(ADTooltipWindow.contentView.bounds));
     ADTooltipWindow.ignoresMouseEvents=!(canStop && hover && inStop);
     if (ADTooltipStoppedAt>0) {
-        ADTooltipLayout();
         double age=CACurrentMediaTime()-ADTooltipStoppedAt;
         ADTooltipWindow.alphaValue=age<4?1:MAX(0,1-(age-4)/.2);
     }
 }
 
 bool agent_desktop_cursor_tooltip_stopped(void) { return ADTooltipStoppedAt>0; }
+void ADTooltipSetAlpha(double alpha) { if (ADTooltipWindow) ADTooltipWindow.alphaValue=alpha; }
+void ADTooltipHide(void) { if (ADTooltipWindow) { [ADTooltipWindow orderOut:nil]; ADTooltipWindow.alphaValue=1; } }
 void ADTooltipClose(void) { [ADTooltipWindow orderOut:nil]; ADTooltipWindow=nil; }

@@ -72,6 +72,7 @@ mod imp {
             }
 
             Action::SetFocus => {
+                agent_desktop_core::InteractionPolicy::require_unlocked_input()?;
                 steps.extend(run_chain(
                     el,
                     &chain_defs::FOCUS_CHAIN,

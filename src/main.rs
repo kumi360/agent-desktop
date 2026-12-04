@@ -168,7 +168,7 @@ fn execute_with_deadline(
     if let Some(deadline) = deadline.filter(|deadline| deadline.is_expired()) {
         return Err(pre_dispatch_error(deadline.timeout_error().into()));
     }
-    command_policy::headless_lock::check(cmd.name(), cli.interaction.headed)?;
+    command_policy::headless_lock::check_command(&cmd, cli.interaction.headed)?;
     cli.visual_debug.validate(&cmd)?;
     agent_desktop_core::validate_state_root_env().map_err(pre_dispatch_error)?;
     match cmd {

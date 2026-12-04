@@ -153,7 +153,9 @@ bool agent_desktop_open_application(
         }
         NSWorkspaceOpenConfiguration *configuration =
             [NSWorkspaceOpenConfiguration configuration];
-        configuration.activates = [request[@"activates"] boolValue];
+        const char *policyLock = getenv("AGENT_DESKTOP_POLICY_LOCK");
+        BOOL headlessLocked = policyLock != NULL && strcmp(policyLock, "headless") == 0;
+        configuration.activates = headlessLocked ? NO : [request[@"activates"] boolValue];
         configuration.promptsUserIfNeeded = [request[@"prompts"] boolValue];
         configuration.allowsRunningApplicationSubstitution =
             [request[@"substitution"] boolValue];

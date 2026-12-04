@@ -1,4 +1,7 @@
-use agent_desktop_core::{AdapterError, AppError, ErrorCode, InteractionPolicy};
+use agent_desktop_core::{AdapterError, AppError, CursorLook, ErrorCode, InteractionPolicy};
+
+use crate::cli::Commands;
+use crate::cli_args::{cursor_overlay_action::CursorOverlayAction, session::SessionAction};
 
 pub(crate) fn denied_name(name: &str) -> bool {
     matches!(
@@ -17,7 +20,24 @@ pub(crate) fn denied_name(name: &str) -> bool {
             | "mouse-wheel"
             | "key-down"
             | "key-up"
+            | "sandbox"
     )
+}
+
+pub(crate) fn denied_mcp_path(path: &[String]) -> bool {
+    let Some(first) = path.first().map(String::as_str) else {
+        return false;
+    };
+    if denied_name(first) {
+        return true;
+    }
+    first == "cursor-overlay" && path.get(1).map(String::as_str) == Some("disable")
+}
+
+fn policy_denied(message: &str, suggestion: &str) -> AppError {
+    AdapterError::new(ErrorCode::PolicyDenied, message)
+        .with_suggestion(suggestion)
+        .into()
 }
 
 pub(crate) fn check(name: &str, headed: bool) -> Result<(), AppError> {
@@ -27,8 +47,62 @@ pub(crate) fn check(name: &str, headed: bool) -> Result<(), AppError> {
         return Err(AdapterError::new(ErrorCode::PolicyDenied, "Stopped by you").into());
     }
     if InteractionPolicy::headless_locked() && (headed || denied_name(name)) {
-        return Err(AdapterError::new(ErrorCode::PolicyDenied, "Headless policy lock refuses physical input and focus changes")
-            .with_suggestion("Use a menu or button AXPress through click, or an Accessibility value through set-value.").into());
+        return Err(policy_denied(
+            "Headless policy lock refuses physical input and focus changes",
+            "Use a menu or button AXPress through click, or an Accessibility value through set-value.",
+        ));
     }
     Ok(())
+}
+
+pub(crate) fn check_command(cmd: &Commands, headed: bool) -> Result<(), AppError> {
+    check(cmd.name(), headed)?;
+    if !InteractionPolicy::headless_locked() {
+        return Ok(());
+    }
+    match cmd {
+        Commands::Launch(args) if args.activate => Err(policy_denied(
+            "Headless policy lock refuses --activate on launch",
+            "Launch applications in the background without --activate.",
+        )),
+        Commands::Permissions(args) if args.guide || args.request => Err(policy_denied(
+            "Headless policy lock refuses --guide and --request permission dialogs",
+            "Read permission status without --guide or --request; OpenBot surfaces permission prompts in its own UI.",
+        )),
+        Commands::Session(args) if matches!(args.action, SessionAction::Start(ref start) if start.no_cursor) => {
+            Err(policy_denied(
+                "Headless policy lock requires the brass cursor overlay; --no-cursor is refused",
+                "Start the session with the default brass cursor overlay enabled.",
+            ))
+        }
+        Commands::CursorOverlay(args) => match &args.action {
+            CursorOverlayAction::Disable => Err(policy_denied(
+                "Headless policy lock refuses disabling the cursor overlay",
+                "Keep the brass cursor overlay visible while operating this Mac.",
+            )),
+            CursorOverlayAction::Enable(enable) => {
+                let non_brass_look = enable
+                    .style
+                    .look
+                    .is_some_and(|look| look != CursorLook::Codex);
+                let custom_paint = enable.style.fill.is_some()
+                    || enable.style.rim.is_some()
+                    || enable.style.accent.is_some()
+                    || enable.style.images.image.is_some()
+                    || enable.style.images.pointer_image.is_some();
+                if non_brass_look || custom_paint {
+                    return Err(policy_denied(
+                        "Headless policy lock requires the Paper brass cursor look with no color or image overrides",
+                        "Omit --look/--accent/--fill/--rim/--image or use --style brass.",
+                    ));
+                }
+                Ok(())
+            }
+        },
+        Commands::Sandbox(_) => Err(policy_denied(
+            "Headless policy lock refuses sandbox commands",
+            "Operate desktop apps directly through headless Accessibility commands.",
+        )),
+        _ => Ok(()),
+    }
 }

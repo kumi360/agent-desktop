@@ -45,7 +45,25 @@ pub(crate) fn command() -> Command {
 /// Serves MCP over stdin and stdout until stdin closes, then finishes the tool calls already running.
 /// At most `MAX_CONCURRENT_CALLS` calls run at once, and a message longer than `MAX_MESSAGE_BYTES` is refused unread.
 pub(crate) fn serve(matches: &ArgMatches) -> ExitCode {
-    let _lifetime = lifetime::start();
+    let session_id = matches
+        .try_get_one::<String>("session")
+        .ok()
+        .flatten()
+        .cloned()
+        .or_else(|| std::env::var("AGENT_DESKTOP_SESSION").ok())
+        .filter(|s| !s.trim().is_empty());
+    let agent_id = matches
+        .try_get_one::<String>("agent_id")
+        .ok()
+        .flatten()
+        .cloned()
+        .or_else(|| std::env::var("AGENT_DESKTOP_AGENT_ID").ok())
+        .filter(|s| !s.trim().is_empty());
+    if let Some(ref sid) = session_id {
+        lifetime::ensure_session_manifest(sid, agent_id.is_some());
+    }
+    let initial_ppid = lifetime::initial_parent_pid();
+    let mut lifetime_guard = lifetime::start();
     let server = Arc::new(Server {
         tools: catalog::tools(),
         globals: forwarded_globals(matches),
@@ -62,16 +80,37 @@ pub(crate) fn serve(matches: &ArgMatches) -> ExitCode {
         }
     });
     let mut running = Vec::new();
+    let mut urgent_exit = false;
     loop {
         if lifetime::stopped() {
             lifetime::publish_stop();
+            drop(lifetime_guard.take());
             server.calls.cancel_all();
+            urgent_exit = true;
+            break;
+        }
+        if lifetime::parent_exited(initial_ppid) {
+            drop(lifetime_guard.take());
+            server.calls.cancel_all();
+            urgent_exit = true;
             break;
         }
         let line = match receiver.recv_timeout(std::time::Duration::from_millis(100)) {
             Ok(line) => line,
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
-            Err(_) => break,
+            Err(_) => {
+                if lifetime::stopped() {
+                    lifetime::publish_stop();
+                    drop(lifetime_guard.take());
+                    server.calls.cancel_all();
+                    urgent_exit = true;
+                } else if lifetime::parent_exited(initial_ppid) {
+                    drop(lifetime_guard.take());
+                    server.calls.cancel_all();
+                    urgent_exit = true;
+                }
+                break;
+            }
         };
         let message = match line.map(|line| serde_json::from_slice::<Value>(&line)) {
             Ok(Ok(message)) if message.is_object() => message,
@@ -111,8 +150,37 @@ pub(crate) fn serve(matches: &ArgMatches) -> ExitCode {
         }
         running.push(std::thread::spawn(move || server.respond(&out, &message)));
     }
-    for call in running {
-        let _ = call.join();
+    if urgent_exit || agent_desktop_core::InteractionPolicy::headless_locked() {
+        let wait_ms = if urgent_exit { 200 } else { 800 };
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(wait_ms);
+        while !running.is_empty() && std::time::Instant::now() < deadline {
+            running.retain(|call| !call.is_finished());
+            if !running.is_empty() {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        }
+        if !running.is_empty() {
+            server.calls.cancel_all_sync();
+        }
+        if !urgent_exit {
+            if let Some(ref sid) = session_id {
+                lifetime::end_session_manifest(sid);
+            }
+            lifetime::publish_done();
+        }
+        drop(lifetime_guard.take());
+        if !running.is_empty() {
+            std::process::exit(0);
+        }
+    } else {
+        for call in running {
+            let _ = call.join();
+        }
+        if let Some(ref sid) = session_id {
+            lifetime::end_session_manifest(sid);
+        }
+        lifetime::publish_done();
+        drop(lifetime_guard.take());
     }
     ExitCode::SUCCESS
 }

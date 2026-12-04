@@ -30,6 +30,9 @@ impl InteractionPolicy {
     }
 
     pub fn focus_fallback() -> Self {
+        if Self::headless_locked() {
+            return Self::headless();
+        }
         Self {
             allow_focus_steal: true,
             allow_cursor_move: false,
@@ -37,6 +40,9 @@ impl InteractionPolicy {
     }
 
     pub fn headed() -> Self {
+        if Self::headless_locked() {
+            return Self::headless();
+        }
         Self {
             allow_focus_steal: true,
             allow_cursor_move: true,
@@ -48,6 +54,9 @@ impl InteractionPolicy {
     }
 
     pub fn join(self, other: InteractionPolicy) -> InteractionPolicy {
+        if Self::headless_locked() {
+            return Self::headless();
+        }
         InteractionPolicy {
             allow_focus_steal: self.allow_focus_steal || other.allow_focus_steal,
             allow_cursor_move: self.allow_cursor_move || other.allow_cursor_move,

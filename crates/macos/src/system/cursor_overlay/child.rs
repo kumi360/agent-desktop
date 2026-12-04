@@ -73,11 +73,7 @@ fn run() -> Result<(), AdapterError> {
     let build = super::lifecycle::BuildIdentity::current();
     let idle_exit = super::lifecycle::idle_exit_for(initial.session_id());
     loop {
-        if super::tooltip::stopped() || super::lifecycle::external_stop_requested() {
-            super::session_flow::stopped(state.at.as_ref());
-            return cleanup(socket);
-        }
-        if super::lifecycle::owner_gone() {
+        if super::lifecycle::check_forced_exit(state.at.as_ref()) {
             return cleanup(socket);
         }
         if checked_session.elapsed() >= Duration::from_secs(1) {
@@ -222,7 +218,10 @@ fn pass_quiet_time(state: &mut OverlayState, session: bool, quiet_for: Duration)
         return;
     }
     if session {
-        if state.at.is_some() && state.cues.think_due(quiet_for) {
+        if state.style.look() != agent_desktop_core::CursorLook::Codex
+            && state.at.is_some()
+            && state.cues.think_due(quiet_for)
+        {
             bridge::think(state.at.as_ref());
             state.cues.start_thinking();
         }

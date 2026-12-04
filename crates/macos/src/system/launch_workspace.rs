@@ -1,10 +1,15 @@
-use agent_desktop_core::{AdapterError, Deadline, system::launch_options::LaunchOptions};
+use agent_desktop_core::{
+    AdapterError, Deadline, InteractionPolicy, system::launch_options::LaunchOptions,
+};
 
 pub(crate) fn open(
     id: &str,
     options: &LaunchOptions,
     deadline: Deadline,
 ) -> Result<(i32, String), AdapterError> {
+    if options.activate {
+        InteractionPolicy::require_unlocked_input()?;
+    }
     if deadline.is_expired() {
         return Err(deadline
             .timeout_error()
@@ -18,7 +23,7 @@ pub(crate) fn open(
         "bundle_id": super::launch::looks_like_bundle_id(id),
         "arguments": options.args,
         "environment": options.env,
-        "activates": options.activate,
+        "activates": options.activate && !InteractionPolicy::headless_locked(),
         "prompts": false,
         "substitution": false,
         "new_instance": creates_new_instance(options),

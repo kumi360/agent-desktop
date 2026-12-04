@@ -9,6 +9,12 @@ fn parent_pipe_eof_is_detected_without_gui() {
     }));
     drop(parent);
     let start = std::time::Instant::now();
+    let deadline = start + std::time::Duration::from_millis(500);
+    while !super::parent_disconnected(child.as_raw_fd(), unsafe { libc::getppid() })
+        && std::time::Instant::now() < deadline
+    {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
     assert!(super::parent_disconnected(child.as_raw_fd(), unsafe {
         libc::getppid()
     }));

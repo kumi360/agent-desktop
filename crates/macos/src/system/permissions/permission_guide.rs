@@ -18,6 +18,7 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 const MAX_ANCESTORS: usize = 64;
 
 pub(crate) fn start() -> Result<&'static str, AdapterError> {
+    agent_desktop_core::InteractionPolicy::require_unlocked_input()?;
     let steps = missing_steps(
         crate::system::permissions::preflight_accessibility(),
         crate::system::permissions::preflight_screen_recording(),

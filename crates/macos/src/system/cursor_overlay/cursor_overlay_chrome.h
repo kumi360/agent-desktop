@@ -54,3 +54,6 @@ void ADCodexMove(NSPoint point);
 void ADCodexTick(void);
 void ADCodexReset(void);
 void ADCodexPulse(NSWindow *window);
+void ADTooltipSetAlpha(double alpha);
+void ADTooltipHide(void);
+void ADTooltipTick(void);

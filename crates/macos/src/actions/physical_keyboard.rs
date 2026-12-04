@@ -55,6 +55,7 @@ fn prepare_target(
     deadline: Deadline,
     delivery: &mut crate::actions::DeliveryTracker,
 ) -> Result<crate::system::process::process_identity::ProcessIdentity, AdapterError> {
+    InteractionPolicy::require_unlocked_input()?;
     if !policy.allow_focus_steal {
         return Err(AdapterError::policy_denied_for_policy(
             "Physical keyboard fallback requires focus permission",
