@@ -1,6 +1,6 @@
 //! Runs one tool call as a child process of this same binary and maps its JSON envelope to an MCP result.
 
-use serde_json::{Map, Value, json};
+use serde_json::{json, Map, Value};
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -145,6 +145,54 @@ fn take_inline_image(envelope: &mut Value) -> Option<Value> {
         return None;
     };
     Some(json!({ "type": "image", "data": encoded, "mimeType": mime_type }))
+}
+
+pub(super) fn activity_params(id: &Value, cue: &Value) -> Value {
+    let mut params = json!({
+        "requestId": id,
+        "command": cue["command"],
+        "index": cue["index"],
+        "ending": cue["ending"],
+        "confirmed": cue["confirmed"],
+    });
+    if cue.get("overlayUnavailable").and_then(Value::as_bool) == Some(true) {
+        params["overlayUnavailable"] = json!(true);
+    }
+    if cue.get("finished").and_then(Value::as_bool) == Some(true) {
+        params["finished"] = json!(true);
+    }
+    params
+}
+
+#[cfg(test)]
+mod activity_param_tests {
+    use super::*;
+
+    #[test]
+    fn overlay_failure_and_step_completion_reach_the_host() {
+        let started = activity_params(
+            &json!(7),
+            &json!({
+                "command": "move-window",
+                "index": 2,
+                "confirmed": true,
+                "overlayUnavailable": true
+            }),
+        );
+        assert_eq!(started["requestId"], 7);
+        assert_eq!(started["command"], "move-window");
+        assert_eq!(started["confirmed"], true);
+        assert_eq!(started["overlayUnavailable"], true);
+        assert_ne!(started["finished"], true);
+
+        let done = activity_params(
+            &json!(7),
+            &json!({ "command": "snapshot", "index": 0, "finished": true }),
+        );
+        assert_eq!(done["finished"], true);
+        assert_eq!(done["command"], "snapshot");
+        assert_eq!(done["index"], 0);
+    }
 }
 
 fn error_result(message: &str) -> Value {

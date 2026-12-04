@@ -6,13 +6,13 @@ mod catalog;
 mod lifetime;
 mod wire;
 
-use clap::{ArgAction, ArgMatches, Command, CommandFactory, parser::ValueSource};
-use serde_json::{Map, Value, json};
+use clap::{parser::ValueSource, ArgAction, ArgMatches, Command, CommandFactory};
+use serde_json::{json, Map, Value};
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
 
 use crate::cli::Cli;
-use wire::{RpcError, read_message, write_line};
+use wire::{read_message, write_line, RpcError};
 
 const MODERN_VERSION: &str = "2026-07-28";
 const LEGACY_VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -216,7 +216,7 @@ impl Server {
         let params = message.get("params").cloned().unwrap_or_else(|| json!({}));
         let result = self.handle_with_activity(&id, method, &params, |command| {
             if activity_events() && let Ok(cue) = serde_json::from_str::<Value>(command) {
-                write_line(out, &json!({ "jsonrpc": "2.0", "method": "desktop/active", "params": { "requestId": id, "command": cue["command"], "index": cue["index"], "ending": cue["ending"], "confirmed": cue["confirmed"] } }));
+                write_line(out, &json!({ "jsonrpc": "2.0", "method": "desktop/active", "params": call::activity_params(&id, &cue) }));
             }
         });
         if method == "tools/call" && !self.calls.finish(&id) {

@@ -1,7 +1,7 @@
 use agent_desktop_core::{
-    AppError, CursorOverlayConfig, CursorOverlayControl, Deadline, FileLock, PlatformAdapter,
     context::CommandContext,
-    cursor_overlay::{CursorTooltip, CursorTooltipState, truncate_words},
+    cursor_overlay::{truncate_words, CursorTooltip, CursorTooltipState},
+    AppError, CursorOverlayConfig, CursorOverlayControl, Deadline, FileLock, PlatformAdapter,
 };
 
 use crate::cli::Commands;
@@ -90,44 +90,84 @@ pub(super) fn begin(
     let control = CursorOverlayControl::enable(session_id.to_owned(), config.style().clone())
         .with_agent_id(Some(agent_id.to_owned()))
         .with_opening_tooltip(tooltip);
-    let activity = DeferredActivity {
+    let mut activity = DeferredActivity {
         control,
         command: cmd.name(),
         index: batch_index,
+        shown: false,
     };
-    if requires_delivery_confirmation(cmd) {
-        Ok(Some(activity))
-    } else {
+    if !requires_delivery_confirmation(cmd) {
         activity.show(adapter, false)?;
-        Ok(None)
     }
+    Ok(Some(activity))
 }
 
 pub(super) struct DeferredActivity {
     control: CursorOverlayControl,
     command: &'static str,
     index: Option<usize>,
+    shown: bool,
 }
 
 impl DeferredActivity {
-    fn show(&self, adapter: &dyn PlatformAdapter, confirmed: bool) -> Result<(), AppError> {
-        adapter.update_cursor_overlay(&self.control)?;
-        eprintln!(
-            "OPENBOT_DESKTOP_ACTIVE {}",
-            serde_json::json!({ "command": self.command, "index": self.index, "confirmed": confirmed })
-        );
+    fn show(&mut self, adapter: &dyn PlatformAdapter, confirmed: bool) -> Result<(), AppError> {
+        let overlay_unavailable = adapter.update_cursor_overlay(&self.control).is_err();
+        emit_activity(&overlay_cue(
+            self.command,
+            self.index,
+            confirmed,
+            overlay_unavailable,
+        ));
+        self.shown = true;
         Ok(())
     }
 
     pub(super) fn finish(
-        self,
+        mut self,
         adapter: &dyn PlatformAdapter,
         result: &Result<serde_json::Value, AppError>,
     ) {
-        if delivered(result) {
+        if !self.shown && delivered(result) {
             let _ = self.show(adapter, true);
         }
+        if self.shown {
+            emit_activity(&finished_cue(self.command, self.index));
+        }
     }
+}
+
+fn overlay_cue(
+    command: &str,
+    index: Option<usize>,
+    confirmed: bool,
+    overlay_unavailable: bool,
+) -> serde_json::Value {
+    serde_json::json!({
+        "command": command,
+        "index": index,
+        "confirmed": confirmed,
+        "overlayUnavailable": overlay_unavailable,
+    })
+}
+
+fn finished_cue(command: &str, index: Option<usize>) -> serde_json::Value {
+    serde_json::json!({
+        "command": command,
+        "index": index,
+        "finished": true,
+    })
+}
+
+fn emit_activity(payload: &serde_json::Value) {
+    #[cfg(test)]
+    ACTIVITY_LINES.with(|lines| lines.borrow_mut().push(payload.clone()));
+    eprintln!("OPENBOT_DESKTOP_ACTIVE {payload}");
+}
+
+#[cfg(test)]
+thread_local! {
+    static ACTIVITY_LINES: std::cell::RefCell<Vec<serde_json::Value>> =
+        const { std::cell::RefCell::new(Vec::new()) };
 }
 
 fn delivered(result: &Result<serde_json::Value, AppError>) -> bool {
@@ -171,6 +211,69 @@ fn denied_or_unperformed_operations_do_not_confirm_activity() {
     assert!(delivered(&Ok(
         json!({ "disposition": { "delivery": "delivered_verified" } })
     )));
+}
+
+#[cfg(test)]
+struct OverlayDown;
+
+#[cfg(test)]
+impl agent_desktop_core::ObservationOps for OverlayDown {}
+#[cfg(test)]
+impl agent_desktop_core::ActionOps for OverlayDown {}
+#[cfg(test)]
+impl agent_desktop_core::InputOps for OverlayDown {}
+#[cfg(test)]
+impl agent_desktop_core::SystemOps for OverlayDown {
+    fn update_cursor_overlay(
+        &self,
+        _control: &CursorOverlayControl,
+    ) -> Result<(), agent_desktop_core::AdapterError> {
+        Err(agent_desktop_core::AdapterError::not_supported("overlay"))
+    }
+}
+
+#[cfg(test)]
+fn window_activity() -> DeferredActivity {
+    let config = CursorOverlayConfig::enabled(None, 6).expect("overlay style");
+    DeferredActivity {
+        control: CursorOverlayControl::enable("fixture-session".into(), config.style().clone()),
+        command: "move-window",
+        index: Some(2),
+        shown: false,
+    }
+}
+
+#[test]
+fn failed_overlay_still_reports_the_row_then_finishes_the_step() {
+    use serde_json::json;
+    ACTIVITY_LINES.with(|lines| lines.borrow_mut().clear());
+    let mut activity = window_activity();
+    activity.show(&OverlayDown, true).expect("report");
+    activity.finish(
+        &OverlayDown,
+        &Ok(json!({ "disposition": { "delivery": "delivered_verified" } })),
+    );
+    let lines = ACTIVITY_LINES.with(|lines| lines.borrow().clone());
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0]["command"], "move-window");
+    assert_eq!(lines[0]["index"], 2);
+    assert_eq!(lines[0]["confirmed"], true);
+    assert_eq!(lines[0]["overlayUnavailable"], true);
+    assert_ne!(lines[0]["finished"], true);
+    assert_eq!(lines[1]["finished"], true);
+    assert_eq!(lines[1]["command"], "move-window");
+    assert_eq!(lines[1]["index"], 2);
+}
+
+#[test]
+fn undelivered_window_action_emits_no_row() {
+    use serde_json::json;
+    ACTIVITY_LINES.with(|lines| lines.borrow_mut().clear());
+    window_activity().finish(
+        &OverlayDown,
+        &Ok(json!({ "disposition": { "delivery": "not_delivered" } })),
+    );
+    assert!(ACTIVITY_LINES.with(|lines| lines.borrow().is_empty()));
 }
 
 #[derive(serde::Deserialize)]
