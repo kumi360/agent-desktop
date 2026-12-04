@@ -28,6 +28,22 @@ printf 'binary\n' > "$AD_BINARY"
 printf 'helper\n' > "$tmp/agent-desktop-macos-helper"
 chmod 0755 "$tmp/agent-desktop-macos-helper"
 
+# Names only. ls under CLICOLOR_FORCE wraps the build id in ANSI colour and the 40-character check fails.
+shared_build_names() {
+  names=
+  for entry in "$1"/*; do
+    [ -e "$entry" ] || continue
+    name=${entry##*/}
+    if [ -n "$names" ]; then
+      names="$names
+$name"
+    else
+      names=$name
+    fi
+  done
+  printf '%s' "$names"
+}
+
 fake() {
   cat > "$tmp/bin/$1"
   chmod 0755 "$tmp/bin/$1"
@@ -229,7 +245,7 @@ expect 'start of a sandbox that was set up over SSH' 0 state needs_setup
 grep -q "vmhost run $tmp/sandboxes/demo/vm --window" "$FAKE_LOG" || fail 'a sandbox that was set up over SSH did not reopen its setup window'
 [ ! -e "$tmp/sandboxes/demo/setup_done" ] || fail 'a sandbox that was set up over SSH kept its setup record'
 [ -f "$tmp/sandboxes/demo/vm/share/agent-desktop-guest.app/Contents/MacOS/agent-desktop-guest" ] || fail 'start did not put the guest agent in the shared folder'
-build_id=$(ls "$tmp/sandboxes/demo/vm/share/builds")
+build_id=$(shared_build_names "$tmp/sandboxes/demo/vm/share/builds")
 [ "${#build_id}" -eq 40 ] || fail "the shared builds are [$build_id], expected one 40-character id"
 cmp -s "$AD_BINARY" "$tmp/sandboxes/demo/vm/share/builds/$build_id/agent-desktop" || fail 'start did not share the host build under its id'
 rm "$tmp/sandboxes/demo/vm/share/agent-desktop"
@@ -292,7 +308,7 @@ provider demo exec demo -- type "two words" 'it'"'"'s $HOME `id`' '' --
 printf '[type]\n[two words]\n[it'"'"'s $HOME `id`]\n[]\n[--]\n' > "$tmp/want"
 cmp -s "$tmp/out" "$tmp/want" || fail 'exec changed the guest arguments'
 [ "$(cat "$tmp/err")" = 'guest warning' ] || fail 'exec changed the guest stderr'
-build_id=$(ls "$tmp/sandboxes/demo/vm/share/builds")
+build_id=$(shared_build_names "$tmp/sandboxes/demo/vm/share/builds")
 grep -q "^vmhost exec $tmp/sandboxes/demo/vm $build_id type " "$FAKE_LOG" || fail 'exec did not tell the guest which build to run'
 cp "$AD_BINARY" "$tmp/host-build"
 cp "$AD_BINARY" "$tmp/sandboxes/demo/vm/share/builds/$build_id/first-read"
