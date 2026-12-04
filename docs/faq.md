@@ -62,6 +62,6 @@ Probe captures under `probes/` record technical details such as OS versions and 
 
 See [SUPPORT.md](../SUPPORT.md) for what to include in a bug report. Report security issues privately, as described in [SECURITY.md](../SECURITY.md).
 
-- [Issues](https://github.com/vercel-labs/agent-desktop/issues)
-- [Releases](https://github.com/vercel-labs/agent-desktop/releases)
+- [Issues](https://github.com/kumi360/agent-desktop/issues)
+- [Releases](https://github.com/kumi360/agent-desktop/releases)
 - [npm package](https://www.npmjs.com/package/agent-desktop)

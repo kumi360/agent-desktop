@@ -15,6 +15,7 @@ pub(crate) fn post_key(
     deadline: Deadline,
     progress: (usize, usize),
 ) -> Result<(), AdapterError> {
+    agent_desktop_core::InteractionPolicy::require_unlocked_input()?;
     let mut delivery = crate::actions::DeliveryTracker::from_delivered_units(progress.0);
     ensure_budget(deadline, progress.1, delivery)?;
     let source = event_source().map_err(|error| delivery.annotate(error))?;
@@ -31,6 +32,7 @@ pub(crate) fn post_text(
     deadline: Deadline,
     mut verify_target: impl FnMut(Deadline) -> Result<(), AdapterError>,
 ) -> Result<(), AdapterError> {
+    agent_desktop_core::InteractionPolicy::require_unlocked_input()?;
     preflight_text(text, deadline)?;
     let chunks = text_chunks(text)?;
     let total = chunks.len();

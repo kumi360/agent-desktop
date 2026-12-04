@@ -13,6 +13,7 @@ pub(crate) fn synthesize_scroll_at(
     use core_graphics::event::{CGEvent, CGEventTapLocation, ScrollEventUnit};
     use core_graphics::geometry::CGPoint;
 
+    agent_desktop_core::InteractionPolicy::require_unlocked_input()?;
     crate::input::mouse::validate_point(&point)?;
     let chunks = scroll_chunks(delta)?;
     let mut delivery = crate::actions::DeliveryTracker::default();

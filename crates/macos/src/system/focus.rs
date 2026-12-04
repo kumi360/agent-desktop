@@ -99,6 +99,7 @@ fn focus_identity(
     identity: crate::system::process::process_identity::ProcessIdentity,
     deadline: Deadline,
 ) -> Result<bool, AdapterError> {
+    agent_desktop_core::InteractionPolicy::require_unlocked_input()?;
     focus_until(
         deadline,
         || is_frontmost(identity, deadline),

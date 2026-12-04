@@ -2,13 +2,13 @@ use super::*;
 use crate::refs::refs_test_support::HomeGuard;
 
 #[test]
-fn the_ambient_cursor_is_on_and_purple_by_default() {
+fn the_ambient_cursor_is_on_and_brass_by_default() {
     let _guard = HomeGuard::new();
     let config = ambient_config();
     assert!(config.is_enabled());
     assert!(ambient_active());
     let json = serde_json::to_value(&config).unwrap();
-    assert_eq!(json["style"]["accent"], "#9B5CFF");
+    assert_eq!(json["style"]["accent"], "#FFB547");
 }
 
 #[test]
@@ -16,7 +16,7 @@ fn off_values_are_recognised_case_insensitively() {
     for value in ["off", "OFF", " 0 ", "false", "No", "none", "disabled"] {
         assert!(env_value_is_off(value), "{value}");
     }
-    for value in ["on", "1", "", "purple"] {
+    for value in ["on", "1", "", "brass"] {
         assert!(!env_value_is_off(value), "{value}");
     }
 }

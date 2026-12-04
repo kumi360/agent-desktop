@@ -32,12 +32,12 @@ The [C library](/desktop/ffi) is not in the npm package. It ships as a separate 
 
 ## Release archives
 
-For a native executable without a JavaScript launcher, download the archive for your OS and architecture from [GitHub Releases](https://github.com/vercel-labs/agent-desktop/releases). Extract the executable and its helper together into a directory on your PATH. To upgrade, replace both with files from the same release.
+For a native executable without a JavaScript launcher, download the archive for your OS and architecture from [GitHub Releases](https://github.com/kumi360/agent-desktop/releases). Extract the executable and its helper together into a directory on your PATH. To upgrade, replace both with files from the same release.
 
 Checksums catch corruption. Verify origin with the build attestation:
 
 ```bash
-gh attestation verify <downloaded-archive> --repo vercel-labs/agent-desktop
+gh attestation verify <downloaded-archive> --repo kumi360/agent-desktop
 ```
 
 ## Blocked install scripts
@@ -70,7 +70,7 @@ command -v agent-desktop     # macOS and Linux; in PowerShell: Get-Command agent
 You need the Rust toolchain pinned in `rust-toolchain.toml` (1.89.0), which `rustup` installs on first use, and a C toolchain: the Xcode command-line tools on macOS, the MSVC build tools on Windows, or `build-essential` on Linux.
 
 ```bash
-git clone https://github.com/vercel-labs/agent-desktop && cd agent-desktop
+git clone https://github.com/kumi360/agent-desktop && cd agent-desktop
 cargo build --release -p agent-desktop      # writes target/release/agent-desktop
 ```
 

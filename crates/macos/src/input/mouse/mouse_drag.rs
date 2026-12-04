@@ -13,6 +13,7 @@ const MAX_DRAG_MS: u64 = 60_000;
 const MAX_DROP_DELAY_MS: u64 = 30_000;
 
 pub(crate) fn synthesize_drag(params: DragParams, deadline: Deadline) -> Result<(), AdapterError> {
+    agent_desktop_core::InteractionPolicy::require_unlocked_input()?;
     validate_drag(&params)?;
     preflight_drag(&params, deadline)?;
     drag_sequence(params, deadline)

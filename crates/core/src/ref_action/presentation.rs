@@ -37,12 +37,14 @@ pub(super) fn before_dispatch(
     TRAVELLED_BEFORE_LEASE.set(None);
     let pointer = shows_pointer(&target.entry.identity.role, action);
     let narration = announce::narration(target.entry, action);
+    let tooltip = announce::tooltip(target.entry, action, target.context);
     crate::cursor_overlay::submit_travel(
         target.adapter,
         target.context,
         destination,
         lease,
-        crate::cursor_overlay::TravelCue::new(pointer, Some(&narration)),
+        crate::cursor_overlay::TravelCue::new(pointer, Some(&narration))
+            .with_tooltip(&tooltip, preflight.presentation_bounds.as_ref()),
     );
 }
 
@@ -64,17 +66,19 @@ pub(super) fn before_lease(
     {
         return;
     }
-    let Some(destination) = target_center(context, deadline) else {
+    let Some((destination, bounds)) = target_center(context, deadline) else {
         return;
     };
     let pointer = shows_pointer(&context.entry.identity.role, &request.action);
     let narration = announce::narration(context.entry, &request.action);
+    let tooltip = announce::tooltip(context.entry, &request.action, context.context);
     if crate::cursor_overlay::submit_travel_before_lease(
         context.adapter,
         context.context,
         destination.clone(),
         deadline,
-        crate::cursor_overlay::TravelCue::new(pointer, Some(&narration)),
+        crate::cursor_overlay::TravelCue::new(pointer, Some(&narration))
+            .with_tooltip(&tooltip, Some(&bounds)),
     ) {
         TRAVELLED_BEFORE_LEASE.set(Some((destination.x, destination.y)));
     }
@@ -88,19 +92,19 @@ pub(super) fn before_lease(
 fn target_center(
     context: super::ref_action_wait_context::RefActionWaitContext<'_>,
     deadline: crate::Deadline,
-) -> Option<crate::Point> {
+) -> Option<(crate::Point, crate::Rect)> {
     let handle =
         crate::refs::resolve_saved_ref::land_saved_ref(context.adapter, context.entry, deadline)
             .ok()?;
     match context.adapter.target_visibility(&handle, deadline).ok()? {
-        crate::TargetVisibility::Visible { bounds } => center_of(&bounds),
+        crate::TargetVisibility::Visible { bounds } => center_of(&bounds).map(|p| (p, bounds)),
         crate::TargetVisibility::Hidden { .. } => None,
         crate::TargetVisibility::Unknown => context
             .adapter
             .get_element_bounds(&handle, deadline)
             .ok()
             .flatten()
-            .and_then(|bounds| center_of(&bounds)),
+            .and_then(|bounds| center_of(&bounds).map(|p| (p, bounds))),
     }
 }
 

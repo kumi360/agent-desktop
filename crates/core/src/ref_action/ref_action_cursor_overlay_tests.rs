@@ -167,7 +167,7 @@ fn enabled_cursor_moves_before_dispatch_then_clicks_after_it() {
         !travel.is_click(),
         "the cursor sets off before the action runs"
     );
-    assert!(travel.target().is_none());
+    assert_eq!(travel.target(), click.target());
     assert!(
         !travel.is_pointer(),
         "clicking into a text field keeps the arrow"

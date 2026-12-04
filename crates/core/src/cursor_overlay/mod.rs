@@ -71,3 +71,10 @@ mod greeting_tests;
 #[cfg(test)]
 #[path = "window_cue_tests.rs"]
 mod window_cue_tests;
+
+mod tooltip;
+mod tooltip_placement;
+mod tooltip_state;
+pub use tooltip::{CursorTooltip, truncate_words};
+pub use tooltip_placement::{compute_tooltip_placement, flip_tooltip_rect};
+pub use tooltip_state::CursorTooltipState;

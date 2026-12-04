@@ -1,6 +1,6 @@
 //! The ambient cursor: what agent-desktop draws when it acts without a
 //! session. A harness that never runs `session start` or `cursor-overlay
-//! enable` still shows the person watching a purple cursor, so the agent's
+//! enable` still shows the person watching a brass cursor, so the agent's
 //! actions never look like apps popping up by themselves.
 //!
 //! It is on by default. `AGENT_DESKTOP_CURSOR=off` turns it off for one

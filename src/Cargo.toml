@@ -1,4 +1,5 @@
 [package]
+repository = "https://github.com/kumi360/agent-desktop"
 name      = "agent-desktop"
 version.workspace = true
 edition.workspace = true
@@ -72,3 +73,7 @@ path = "tests/windows_cursor_overlay_teardown.rs"
 
 [lints]
 workspace = true
+
+[[test]]
+name = "headless_lock"
+path = "tests/headless_lock.rs"

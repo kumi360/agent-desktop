@@ -83,6 +83,15 @@ impl Calls {
             .is_some_and(|slot| !matches!(slot, Slot::Cancelled))
     }
 
+    pub(super) fn cancel_all(&self) {
+        let ids = self.lock().keys().cloned().collect::<Vec<_>>();
+        for id in ids {
+            if let Ok(value) = serde_json::from_str(&id) {
+                self.cancel(&value);
+            }
+        }
+    }
+
     fn lock(&self) -> MutexGuard<'_, HashMap<String, Slot>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }

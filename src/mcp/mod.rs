@@ -3,6 +3,7 @@
 mod call;
 mod calls;
 mod catalog;
+mod lifetime;
 
 use clap::{ArgAction, ArgMatches, Command, CommandFactory, parser::ValueSource};
 use serde_json::{Map, Value, json};
@@ -44,15 +45,34 @@ pub(crate) fn command() -> Command {
 /// Serves MCP over stdin and stdout until stdin closes, then finishes the tool calls already running.
 /// At most `MAX_CONCURRENT_CALLS` calls run at once, and a message longer than `MAX_MESSAGE_BYTES` is refused unread.
 pub(crate) fn serve(matches: &ArgMatches) -> ExitCode {
+    let _lifetime = lifetime::start();
     let server = Arc::new(Server {
         tools: catalog::tools(),
         globals: forwarded_globals(matches),
         calls: calls::Calls::default(),
     });
     let out = Arc::new(Mutex::new(std::io::stdout()));
-    let mut input = std::io::stdin().lock();
+    let (sender, receiver) = std::sync::mpsc::sync_channel(16);
+    std::thread::spawn(move || {
+        let mut input = std::io::stdin().lock();
+        while let Some(line) = read_message(&mut input) {
+            if sender.send(line).is_err() {
+                break;
+            }
+        }
+    });
     let mut running = Vec::new();
-    while let Some(line) = read_message(&mut input) {
+    loop {
+        if lifetime::stopped() {
+            lifetime::publish_stop();
+            server.calls.cancel_all();
+            break;
+        }
+        let line = match receiver.recv_timeout(std::time::Duration::from_millis(100)) {
+            Ok(line) => line,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(_) => break,
+        };
         let message = match line.map(|line| serde_json::from_slice::<Value>(&line)) {
             Ok(Ok(message)) if message.is_object() => message,
             Ok(Ok(_)) => {

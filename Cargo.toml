@@ -4,6 +4,7 @@ default-members = ["crates/core", "crates/macos", "crates/windows", "crates/linu
 resolver = "2"
 
 [workspace.package]
+repository = "https://github.com/kumi360/agent-desktop"
 edition      = "2024"
 rust-version = "1.89"
 license      = "Apache-2.0"

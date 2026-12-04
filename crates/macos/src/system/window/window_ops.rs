@@ -257,6 +257,7 @@ mod raise {
         deadline: Deadline,
     ) -> Result<(), AdapterError> {
         prepare(window, deadline)?;
+        agent_desktop_core::InteractionPolicy::require_unlocked_input()?;
         let raise = CFString::new("AXRaise");
         let raise_err = crate::tree::properties::ax_ipc::perform_action(
             window,

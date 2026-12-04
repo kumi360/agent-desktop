@@ -1,3 +1,4 @@
+pub(crate) mod headless_lock;
 use agent_desktop_core::{
     AdapterError, AppError, DeliverySemantics, ErrorCode, PermissionReport, refs::validate_ref_id,
 };
@@ -81,6 +82,7 @@ pub(crate) fn policy_for(cmd: &Commands) -> PermissionNeed {
 }
 
 pub(crate) fn preflight(cmd: &Commands, report: &PermissionReport) -> Result<(), AppError> {
+    headless_lock::check(cmd.name(), false)?;
     validate_args(cmd)?;
     let permission = policy_for(cmd);
     if requires_accessibility(permission) && report.accessibility_denied() {
@@ -123,6 +125,7 @@ pub(crate) fn preflight_context(
     cmd: &Commands,
     context: &agent_desktop_core::context::CommandContext,
 ) -> Result<(), AppError> {
+    headless_lock::check(cmd.name(), false)?;
     if agent_id_missing(cmd, context.multi_agent(), context.agent_id()) {
         return Err(AppError::invalid_input_with_suggestion(
             "Multi-agent sessions require --agent-id for desktop actions",

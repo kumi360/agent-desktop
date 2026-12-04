@@ -3,9 +3,9 @@ use crate::{AdapterError, ErrorCode};
 use serde::{Deserialize, Serialize};
 
 const DEFAULT_RIM: &str = "#111318";
-/// Nimbus purple: the one accent the codex cursor draws, so the colour a
+/// Paper brass: the accent the codex cursor draws, so the colour a
 /// command reports is the colour on screen.
-pub const CODEX_ACCENT: &str = "#9B5CFF";
+pub const CODEX_ACCENT: &str = "#FFB547";
 const DEFAULT_ACCENT: &str = CODEX_ACCENT;
 const MIN_SIZE: f64 = 0.5;
 const MAX_SIZE: f64 = 4.0;
@@ -44,10 +44,11 @@ pub enum CursorLook {
     /// A glass orb with a fading light trail, a thin-ring click pulse and a
     /// glass label pill.
     Orb,
-    /// The default: a navigation arrow in Nimbus purple with a soft purple
+    /// The default: a navigation arrow in Paper brass with a soft brass
     /// glow that turns to face its travel direction. Its colours are fixed, so
     /// `--accent`, `--fill` and `--rim` do not change it.
     #[default]
+    #[serde(alias = "brass")]
     Codex,
 }
 
@@ -62,7 +63,7 @@ impl CursorOverlayStyle {
         std::mem::take(self)
     }
 
-    /// The codex look always draws Nimbus purple whatever `--accent` asked
+    /// The codex look always draws Paper brass whatever `--accent` asked
     /// for, so validation reports the colour that is actually drawn.
     pub fn validated(mut self) -> Result<Self, AdapterError> {
         for color in [self.fill.as_ref(), Some(&self.rim), Some(&self.accent)]
@@ -150,7 +151,7 @@ impl CursorOverlayStyle {
     }
 
     pub fn accent_rgb(&self) -> [f64; 3] {
-        rgb(&self.accent).unwrap_or([155.0 / 255.0, 92.0 / 255.0, 1.0])
+        rgb(&self.accent).unwrap_or([1.0, 181.0 / 255.0, 71.0 / 255.0])
     }
 
     pub const fn size(&self) -> f64 {
@@ -211,3 +212,7 @@ fn rgb(value: &str) -> Option<[f64; 3]> {
     };
     Some([channel(0)?, channel(2)?, channel(4)?])
 }
+
+#[cfg(test)]
+#[path = "style_tests.rs"]
+mod tests;

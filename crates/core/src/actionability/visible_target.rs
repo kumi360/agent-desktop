@@ -88,9 +88,6 @@ pub(crate) fn visible_target(
     if !input.presents {
         return Ok(Some(target(center(bounds), "visible")));
     }
-    // The semantic delivery does not use the pointer, so a hit test that
-    // cannot prove the landing only leaves the drawn cursor unverified; a
-    // timeout still ends the action.
     let (check, point) = match receives_events_check(
         Some(bounds),
         input.handle,

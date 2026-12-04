@@ -42,12 +42,12 @@ For a project install, run `npm install-scripts approve agent-desktop` inside th
 
 ## Release archives
 
-Download the archive for your OS and architecture from [GitHub Releases](https://github.com/vercel-labs/agent-desktop/releases). Extract the executable and its platform helper into one directory on your PATH. To upgrade, replace both files with the ones from the same release.
+Download the archive for your OS and architecture from [GitHub Releases](https://github.com/kumi360/agent-desktop/releases). Extract the executable and its platform helper into one directory on your PATH. To upgrade, replace both files with the ones from the same release.
 
 The release's `checksums.txt` catches corrupted downloads but does not prove where the archive came from. Verify its origin with the build attestation:
 
 ```bash
-gh attestation verify <downloaded-archive> --repo vercel-labs/agent-desktop
+gh attestation verify <downloaded-archive> --repo kumi360/agent-desktop
 ```
 
 ## From source
@@ -55,7 +55,7 @@ gh attestation verify <downloaded-archive> --repo vercel-labs/agent-desktop
 You need the Rust toolchain pinned in `rust-toolchain.toml` (1.89.0). `rustup` installs it on first use. You also need a C toolchain: the Xcode command-line tools on macOS 13 or later, the MSVC build tools on Windows, or `build-essential` on Linux.
 
 ```bash
-git clone https://github.com/vercel-labs/agent-desktop && cd agent-desktop
+git clone https://github.com/kumi360/agent-desktop && cd agent-desktop
 cargo build --release -p agent-desktop
 ```
 

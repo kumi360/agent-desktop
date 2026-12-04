@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 pub struct CursorOverlayInstruction {
     destination: Point,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    tooltip: Option<Box<super::tooltip::CursorTooltip>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     drag_from: Option<Point>,
     #[serde(skip_serializing_if = "Option::is_none")]
     label: Option<String>,
@@ -19,10 +21,6 @@ pub struct CursorOverlayInstruction {
     pointer: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     narrated: bool,
-}
-
-fn narration_len(narration: Option<&str>) -> usize {
-    narration.map_or(0, |text| text.trim().chars().count())
 }
 
 impl CursorOverlayInstruction {
@@ -40,6 +38,7 @@ impl CursorOverlayInstruction {
         }
         Ok(Self {
             destination,
+            tooltip: None,
             drag_from: None,
             label: config.label().map(str::to_owned),
             click,
@@ -55,10 +54,7 @@ impl CursorOverlayInstruction {
     pub fn with_narration(mut self, narration: Option<&str>) -> Self {
         if let Some(text) = narration.map(str::trim).filter(|text| !text.is_empty()) {
             const MAX_NARRATION_CHARS: usize = 48;
-            let mut text: String = text.chars().take(MAX_NARRATION_CHARS).collect();
-            if text.chars().count() < narration_len(narration) {
-                text.push('…');
-            }
+            let text = super::tooltip::truncate_words(text, MAX_NARRATION_CHARS);
             self.label = Some(text);
             self.narrated = true;
         }
@@ -142,6 +138,15 @@ impl CursorOverlayInstruction {
             drag_from.validate()?;
         }
         Ok(())
+    }
+
+    pub fn with_tooltip(mut self, tooltip: super::tooltip::CursorTooltip) -> Self {
+        self.tooltip = Some(Box::new(tooltip));
+        self
+    }
+
+    pub fn tooltip(&self) -> Option<&super::tooltip::CursorTooltip> {
+        self.tooltip.as_deref()
     }
 
     pub fn destination(&self) -> &Point {

@@ -211,6 +211,7 @@ pub(super) fn run(
             ripple: pose.ripple,
         })
         .collect::<Vec<_>>();
+    super::tooltip::present(instruction, screen);
     let label = instruction
         .label()
         .map(|value| CString::new(value.replace('\0', " ")))
@@ -219,7 +220,7 @@ pub(super) fn run(
     let anchor = poses
         .last()
         .map_or(instruction.destination(), |pose| &pose.point);
-    let bubble = label
+    let _bubble = label
         .as_ref()
         .zip(instruction.label())
         .and_then(|(encoded, text)| {
@@ -252,7 +253,7 @@ pub(super) fn run(
         label: label
             .as_ref()
             .map_or(std::ptr::null(), |value| value.as_ptr()),
-        bubble,
+        bubble: [0.0; 4],
         target: target.unwrap_or_default(),
         highlight_seconds: CURSOR_HIGHLIGHT_HOLD_MS as f64 / 1_000.0,
         lead_seconds: CURSOR_ANNOUNCE_LEAD_MS as f64 / 1_000.0,
@@ -366,3 +367,11 @@ pub(super) fn show() {
 #[cfg(test)]
 #[path = "bridge_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "brass_bitmap_tests.rs"]
+mod brass_bitmap_tests;
+
+#[cfg(test)]
+#[path = "headless_static_tests.rs"]
+mod headless_static_tests;

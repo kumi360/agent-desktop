@@ -17,7 +17,7 @@ pub(crate) struct CursorOverlayStyleArgs {
     pub rim: Option<String>,
     #[arg(
         long,
-        help = "Cursor, ripple and element highlight colour as a hex value for the arrow and orb looks (default Nimbus purple #9B5CFF; the codex look is always #9B5CFF)"
+        help = "Cursor, ripple and element highlight colour as a hex value for the arrow and orb looks (default Paper brass #FFB547; codex and brass always use Paper brass)"
     )]
     pub accent: Option<String>,
     #[arg(long, help = "Cursor size multiplier from 0.5 to 4.0 (default 1.0)")]
@@ -30,7 +30,7 @@ pub(crate) struct CursorOverlayStyleArgs {
         long = "style",
         value_name = "LOOK",
         value_parser = parse_look,
-        help = "Cursor look: codex (default), a purple navigation arrow with a soft purple glow that turns toward where it moves; arrow, the classic arrow; or orb, a glass orb with a light trail"
+        help = "Cursor look: codex (default) or brass, a brass navigation arrow with a warm halo that turns toward where it moves; arrow, the classic arrow; or orb, a glass orb with a light trail"
     )]
     pub look: Option<CursorLook>,
     #[command(flatten)]
@@ -65,8 +65,8 @@ fn parse_look(value: &str) -> Result<CursorLook, String> {
     match value.to_ascii_lowercase().as_str() {
         "arrow" => Ok(CursorLook::Arrow),
         "orb" => Ok(CursorLook::Orb),
-        "codex" => Ok(CursorLook::Codex),
-        _ => Err("cursor look must be codex, arrow or orb".to_string()),
+        "codex" | "brass" => Ok(CursorLook::Codex),
+        _ => Err("cursor look must be codex, brass, arrow or orb".to_string()),
     }
 }
 

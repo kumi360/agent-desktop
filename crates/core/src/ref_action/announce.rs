@@ -109,3 +109,40 @@ fn clip(text: &str) -> String {
 #[cfg(test)]
 #[path = "announce_tests.rs"]
 mod tests;
+
+pub(super) fn tooltip(
+    entry: &RefEntry,
+    action: &Action,
+    context: &crate::CommandContext,
+) -> crate::cursor_overlay::CursorTooltip {
+    use crate::cursor_overlay::{CursorTooltip, CursorTooltipState};
+    let state = match action {
+        Action::TypeText(_) | Action::SetValue(_) => CursorTooltipState::Typing,
+        Action::Click | Action::DoubleClick | Action::RightClick => CursorTooltipState::Clicking,
+        _ => CursorTooltipState::Moving,
+    };
+    let secure = entry.capabilities.states.iter().any(|s| s == "secure")
+        || entry
+            .identity
+            .role
+            .to_ascii_lowercase()
+            .contains("password");
+    let text = match action {
+        Action::TypeText(text) | Action::SetValue(text) => Some(text.as_str()),
+        _ => None,
+    };
+    let mut tooltip = CursorTooltip::for_action(
+        context.agent_id().unwrap_or("Agent"),
+        state,
+        entry.source.source_app.as_deref().unwrap_or("this Mac"),
+        entry.identity.name.as_deref(),
+        text,
+        secure,
+    );
+    let defaults = CursorTooltip::from_env(&tooltip.agent_id, state);
+    tooltip.name = defaults.name;
+    tooltip.seal = defaults.seal;
+    tooltip.card_id = defaults.card_id;
+    tooltip.card_title = defaults.card_title;
+    tooltip
+}

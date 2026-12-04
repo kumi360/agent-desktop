@@ -85,6 +85,12 @@ fn run() -> ExitCode {
         Ok(matches) => matches,
         Err(e) => return report_parse_failure(e),
     };
+    if let Err(error) = command_policy::headless_lock::check(
+        matches.subcommand_name().unwrap_or(""),
+        matches.get_flag("headed"),
+    ) {
+        return finish(matches.subcommand_name().unwrap_or(""), Err(error));
+    }
     if let Some(("mcp", mcp_matches)) = matches.subcommand() {
         return mcp::serve(mcp_matches);
     }
@@ -162,6 +168,7 @@ fn execute_with_deadline(
     if let Some(deadline) = deadline.filter(|deadline| deadline.is_expired()) {
         return Err(pre_dispatch_error(deadline.timeout_error().into()));
     }
+    command_policy::headless_lock::check(cmd.name(), cli.interaction.headed)?;
     cli.visual_debug.validate(&cmd)?;
     agent_desktop_core::validate_state_root_env().map_err(pre_dispatch_error)?;
     match cmd {

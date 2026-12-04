@@ -14,6 +14,7 @@ pub(crate) fn post_move_events(
     deadline: Deadline,
     delivery: &mut crate::actions::DeliveryTracker,
 ) -> Result<(), AdapterError> {
+    agent_desktop_core::InteractionPolicy::require_unlocked_input()?;
     let source = crate::input::mouse::event_source().map_err(|error| delivery.annotate(error))?;
     for position in [approach_point(point), point] {
         crate::input::mouse::ensure_budget(deadline, *delivery)?;

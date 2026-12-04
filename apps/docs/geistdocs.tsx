@@ -14,7 +14,7 @@ export const Logo = () => (
 export const github = {
   branch: "main",
   editPath: "apps/docs/content/docs/{path}",
-  owner: "vercel-labs",
+  owner: "kumi360",
   repo: "agent-desktop",
 };
 

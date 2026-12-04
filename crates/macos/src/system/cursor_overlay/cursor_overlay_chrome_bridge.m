@@ -2,7 +2,7 @@
 
 const CGFloat ADRippleSize = 108.0;
 static const NSWindowLevel ADEffectLevel = NSPopUpMenuWindowLevel + 1;
-static const NSUInteger ADRippleRings = 2;
+static const NSUInteger ADRippleRings = 1;
 // Room around the highlight for its glow and the pop it starts with, both of
 // which draw outside the outline and would be clipped at the window's edge.
 static const CGFloat ADHighlightBleed = 24.0;
@@ -10,7 +10,7 @@ static const CGFloat ADHighlightBleed = 24.0;
 static AgentDesktopCursorStyle ADCurrentStyle = {
     .fill = {1.0, 1.0, 1.0},
     .rim = {0.07, 0.07, 0.09},
-    .accent = {155.0 / 255.0, 92.0 / 255.0, 1.0},
+    .accent = {1.0, 181.0 / 255.0, 71.0 / 255.0},
     .size = 1.0,
     .look = ADLookCodex,
 };
@@ -63,12 +63,12 @@ CGColorRef ADColor(const double *rgb, CGFloat alpha) {
     return [NSColor colorWithSRGBRed:rgb[0] green:rgb[1] blue:rgb[2] alpha:alpha].CGColor;
 }
 
-// The effect colour. The codex look is always Nimbus purple (#9B5CFF), so a
+// The effect colour. The codex look is always Paper brass (#FFB547), so a
 // caller's --accent cannot turn its highlight, caret or trail back to blue.
 static CGColorRef ADAccent(CGFloat alpha) {
-    static const double ADCodexPurple[3] = {155.0 / 255.0, 92.0 / 255.0, 1.0};
+    static const double ADCodexBrass[3] = {1.0, 181.0 / 255.0, 71.0 / 255.0};
     if (ADCurrentStyle.look == ADLookCodex) {
-        return ADColor(ADCodexPurple, alpha);
+        return ADColor(ADCodexBrass, alpha);
     }
     return ADColor(ADCurrentStyle.accent, alpha);
 }
@@ -105,9 +105,9 @@ NSWindow *ADWindow(NSRect frame) {
     window.ignoresMouseEvents = YES;
     window.releasedWhenClosed = NO;
     window.hidesOnDeactivate = NO;
-    window.level = NSPopUpMenuWindowLevel + 2;
+    window.level = NSPopUpMenuWindowLevel + 3;
     window.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces |
-                                NSWindowCollectionBehaviorFullScreenAuxiliary;
+                                NSWindowCollectionBehaviorFullScreenAuxiliary | NSWindowCollectionBehaviorStationary;
     NSView *view = [[NSView alloc]
         initWithFrame:NSMakeRect(0.0, 0.0, frame.size.width, frame.size.height)];
     view.wantsLayer = YES;
@@ -162,7 +162,23 @@ void ADRipplePlay(NSWindow *window) {
         return;
     }
     if (ADCodexActive()) {
-        ADCodexPulse(window);
+        CAShapeLayer *ring = (CAShapeLayer *)window.contentView.layer.sublayers.lastObject;
+        CGPathRef circle = CGPathCreateWithEllipseInRect(CGRectMake(26,26,56,56),NULL);
+        ring.path=circle; CGPathRelease(circle);
+        ring.strokeColor=[NSColor colorWithSRGBRed:1 green:213.0/255 blue:138.0/255 alpha:1].CGColor;
+        ring.fillColor=NSColor.clearColor.CGColor;
+        ring.lineWidth=1.5;
+        ring.shadowColor=[NSColor colorWithSRGBRed:1 green:170.0/255 blue:60.0/255 alpha:1].CGColor;
+        ring.shadowOpacity=.35; ring.shadowRadius=12; ring.shadowOffset=CGSizeZero;
+        CABasicAnimation *spread=[CABasicAnimation animationWithKeyPath:@"transform.scale"];
+        spread.fromValue=@0.001; spread.toValue=@1;
+        CABasicAnimation *fade=[CABasicAnimation animationWithKeyPath:@"opacity"];
+        fade.fromValue=@.7; fade.toValue=@0;
+        CAAnimationGroup *effect=[CAAnimationGroup animation];
+        effect.animations=@[spread,fade]; effect.duration=.3;
+        effect.timingFunction=[CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+        [ring addAnimation:effect forKey:@"brass-ripple"];
+        [window orderFrontRegardless];
         return;
     }
     NSArray<CALayer *> *layers = window.contentView.layer.sublayers;
@@ -213,7 +229,7 @@ void ADHighlightShow(NSRect frame, double seconds) {
         ADHighlightWindow = ADWindow(frame);
         ADHighlightWindow.level = ADEffectLevel;
         ADHighlightBorder = [CALayer layer];
-        ADHighlightBorder.borderWidth = 2.5;
+        ADHighlightBorder.borderWidth = 1.5;
         ADHighlightBorder.cornerRadius = 8.0;
         ADHighlightBorder.opacity = 0.0;
         ADFreezeLayer(ADHighlightBorder);
@@ -223,10 +239,10 @@ void ADHighlightShow(NSRect frame, double seconds) {
     // strong fill and pop are for small controls that need finding.
     bool broad = frame.size.width * frame.size.height > 200.0 * 200.0;
     ADHighlightBorder.borderColor = ADAccent(1.0);
-    ADHighlightBorder.backgroundColor = ADAccent(broad ? 0.035 : 0.10);
+    ADHighlightBorder.backgroundColor = ADAccent(broad ? 0.12 : 0.12);
     ADHighlightBorder.shadowColor = ADAccent(1.0);
-    ADHighlightBorder.shadowOpacity = 0.5;
-    ADHighlightBorder.shadowRadius = 10.0;
+    ADHighlightBorder.shadowOpacity = 0.35;
+    ADHighlightBorder.shadowRadius = 12.0;
     ADHighlightBorder.shadowOffset = CGSizeZero;
     [ADHighlightWindow setFrame:NSInsetRect(frame, -ADHighlightBleed, -ADHighlightBleed)
                         display:NO];

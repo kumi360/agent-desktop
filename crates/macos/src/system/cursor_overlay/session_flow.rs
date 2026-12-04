@@ -1,7 +1,7 @@
 //! How a driven session opens and closes, and where its cursor comes back.
 //! A session opens with its cursor fading in at the centre of the main
 //! screen under a note of what it is about to do, and holds a moment before
-//! the first step. It closes with "Completed, ending session" beside the
+//! the first step. It closes with "Done" beside the
 //! cursor, held long enough to read, before the cursor fades out. The last
 //! point the cursor landed on is remembered, so a cursor brought back for a
 //! later step continues from there instead of starting somewhere new.
@@ -16,7 +16,7 @@ use std::time::Duration;
 use super::bridge::{self, RenderPace};
 
 /// How long the farewell fade takes once the note has been read.
-const FAREWELL_FADE_SECONDS: f64 = 0.6;
+const FAREWELL_FADE_SECONDS: f64 = 0.2;
 const LANDING_FILE: &str = "cursor-at.json";
 
 pub(super) fn is_session(session_id: &str) -> bool {
@@ -137,3 +137,13 @@ pub(super) fn recall() -> Option<Point> {
 #[cfg(test)]
 #[path = "session_flow_tests.rs"]
 mod tests;
+
+pub(super) fn stopped(at: Option<&Point>) {
+    if let Some(at) = at {
+        if let Ok(note) = still(at, Some("Stopped by you")) {
+            let _ = open(&note, false, false);
+        }
+        bridge::hold(Duration::from_secs(4));
+        bridge::fade_out(0.2);
+    }
+}

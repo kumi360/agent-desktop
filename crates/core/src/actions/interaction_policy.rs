@@ -7,6 +7,21 @@ pub struct InteractionPolicy {
 }
 
 impl InteractionPolicy {
+    pub fn headless_locked() -> bool {
+        std::env::var("AGENT_DESKTOP_POLICY_LOCK").is_ok_and(|v| v == "headless")
+    }
+
+    pub fn require_unlocked_input() -> Result<(), crate::AdapterError> {
+        if Self::headless_locked() {
+            return Err(crate::AdapterError::new(
+                crate::ErrorCode::PolicyDenied,
+                "Headless policy lock refuses physical input and focus changes",
+            )
+            .with_suggestion("Use menu/button AXPress or Accessibility value APIs."));
+        }
+        Ok(())
+    }
+
     pub fn headless() -> Self {
         Self {
             allow_focus_steal: false,
@@ -29,7 +44,7 @@ impl InteractionPolicy {
     }
 
     pub fn is_headed(self) -> bool {
-        self.allow_focus_steal && self.allow_cursor_move
+        !Self::headless_locked() && self.allow_focus_steal && self.allow_cursor_move
     }
 
     pub fn join(self, other: InteractionPolicy) -> InteractionPolicy {

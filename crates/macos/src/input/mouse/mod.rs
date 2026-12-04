@@ -195,6 +195,7 @@ mod imp {
         button: CGMouseButton,
         flags: CGEventFlags,
     ) -> Result<CGEvent, AdapterError> {
+        agent_desktop_core::InteractionPolicy::require_unlocked_input()?;
         let source = event_source()?;
         create_event_with_source(&source, event_type, point, button, flags)
     }
@@ -213,6 +214,7 @@ mod imp {
     }
 
     pub(crate) fn event_source() -> Result<CGEventSource, AdapterError> {
+        agent_desktop_core::InteractionPolicy::require_unlocked_input()?;
         CGEventSource::new(CGEventSourceStateID::HIDSystemState)
             .map_err(|()| AdapterError::internal("Failed to create CGEventSource"))
     }

@@ -38,6 +38,14 @@ pub(crate) fn tools() -> Vec<Tool> {
     for sub in commands(&root) {
         collect(sub, Vec::new(), &mut found);
     }
+    if agent_desktop_core::InteractionPolicy::headless_locked() {
+        found.retain(|tool| {
+            !tool
+                .path
+                .first()
+                .is_some_and(|name| crate::command_policy::headless_lock::denied_name(name))
+        });
+    }
     found
 }
 

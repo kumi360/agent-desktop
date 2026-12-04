@@ -33,7 +33,7 @@ Follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 Clone the repository and turn on the pre-commit hook. Run the `git config` line once per clone.
 
 ```bash
-git clone https://github.com/vercel-labs/agent-desktop
+git clone https://github.com/kumi360/agent-desktop
 cd agent-desktop
 git config core.hooksPath .githooks
 ```
@@ -129,7 +129,7 @@ Commits keep the author and committer name and email. To keep a personal address
 
 ## Reporting bugs and security issues
 
-Bugs and feature requests: use the [issue templates](https://github.com/vercel-labs/agent-desktop/issues/new/choose). [SUPPORT.md](SUPPORT.md) lists what to include.
+Bugs and feature requests: use the [issue templates](https://github.com/kumi360/agent-desktop/issues/new/choose). [SUPPORT.md](SUPPORT.md) lists what to include.
 
 Security vulnerabilities: do not open a public issue. Follow [SECURITY.md](SECURITY.md).
 

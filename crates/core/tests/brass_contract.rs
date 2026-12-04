@@ -1,0 +1,197 @@
+use agent_desktop_core::{
+    CursorOverlayStyle, Point, Rect,
+    cursor_overlay::{CursorTooltip, CursorTooltipState, compute_tooltip_placement},
+};
+
+#[test]
+fn brass_defaults() {
+    assert_eq!(
+        CursorOverlayStyle::default().accent_rgb(),
+        [1.0, 181.0 / 255.0, 71.0 / 255.0]
+    );
+    let alias: agent_desktop_core::CursorLook = serde_json::from_str("\"brass\"").unwrap();
+    assert_eq!(alias, agent_desktop_core::CursorLook::Codex);
+}
+
+#[test]
+fn tooltip_secure_and_all_states() {
+    for state in [
+        CursorTooltipState::Starting,
+        CursorTooltipState::Moving,
+        CursorTooltipState::Clicking,
+        CursorTooltipState::Typing,
+        CursorTooltipState::Reading,
+        CursorTooltipState::WaitingPermission,
+        CursorTooltipState::Done,
+        CursorTooltipState::Failed,
+        CursorTooltipState::Stopped,
+    ] {
+        let tip = CursorTooltip::for_action(
+            "iris",
+            state,
+            "Safari",
+            Some("@s1:e9"),
+            Some("secret"),
+            true,
+        );
+        assert!(!tip.action.is_empty());
+        assert!(!tip.action.contains("@s1"));
+        assert_eq!(tip.detail, None);
+        assert_eq!(tip.step_text(), None);
+        if state == CursorTooltipState::Typing {
+            assert_eq!(tip.action, "Typing a password in Safari");
+        }
+    }
+}
+
+fn overlaps(a: &Rect, b: &Rect) -> bool {
+    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+}
+
+#[test]
+fn tooltip_placement_two_thousand_seeds() {
+    let visible = Rect {
+        x: 0.0,
+        y: 0.0,
+        width: 1200.0,
+        height: 900.0,
+    };
+    let mut seed = 82_u64;
+    for _ in 0..2000 {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+        let tip = Point {
+            x: (seed % 1200) as f64,
+            y: ((seed >> 20) % 900) as f64,
+        };
+        let target = Rect {
+            x: tip.x - 30.0,
+            y: tip.y - 20.0,
+            width: 60.0,
+            height: 40.0,
+        };
+        let mut placed = Vec::new();
+        for _ in 0..(2 + seed % 4) {
+            let r =
+                compute_tooltip_placement(&tip, (264.0, 72.0), &visible, Some(&target), &placed);
+            assert!(
+                r.x >= 0.0 && r.y >= 0.0 && r.x + r.width <= 1200.0 && r.y + r.height <= 900.0,
+                "{r:?}"
+            );
+            assert!(!overlaps(&r, &target));
+            assert!(
+                !(tip.x >= r.x
+                    && tip.x <= r.x + r.width
+                    && tip.y >= r.y
+                    && tip.y <= r.y + r.height)
+            );
+            assert!(placed.iter().all(|p| !overlaps(&r, p)));
+            placed.push(r);
+        }
+    }
+}
+
+#[test]
+fn private_repository_metadata() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut files = vec![root.join("Cargo.toml"), root.join("npm/package.json")];
+    for e in std::fs::read_dir(root.join("crates")).unwrap().flatten() {
+        let p = e.path().join("Cargo.toml");
+        if p.exists() {
+            files.push(p);
+        }
+    }
+    for p in files {
+        let text = std::fs::read_to_string(&p).unwrap();
+        assert!(text.contains("kumi360/agent-desktop"), "{}", p.display());
+        assert!(!text.contains(&["vercel", "labs"].join("-")));
+    }
+}
+
+#[test]
+fn tooltip_spec_examples() {
+    let screen = Rect {
+        x: 0.0,
+        y: 0.0,
+        width: 1000.0,
+        height: 800.0,
+    };
+    let tip = Point { x: 100.0, y: 100.0 };
+    let r = compute_tooltip_placement(&tip, (264.0, 58.0), &screen, None, &[]);
+    assert_eq!((r.x, r.y), (114.0, 122.0));
+    let target = Rect {
+        x: 100.0,
+        y: 120.0,
+        width: 100.0,
+        height: 50.0,
+    };
+    let r = compute_tooltip_placement(&tip, (264.0, 58.0), &screen, Some(&target), &[]);
+    assert_eq!(r.y, 178.0);
+    let tip = Point { x: 990.0, y: 100.0 };
+    let r = compute_tooltip_placement(&tip, (264.0, 58.0), &screen, None, &[]);
+    assert_eq!(r.x + r.width, 982.0);
+    let tip = Point { x: 100.0, y: 790.0 };
+    let r = compute_tooltip_placement(&tip, (264.0, 58.0), &screen, None, &[]);
+    assert_eq!(r.y + r.height, 782.0);
+    assert_eq!(
+        agent_desktop_core::cursor_overlay::truncate_words(
+            "one two three four five six seven eight",
+            16
+        ),
+        "one two three…"
+    );
+}
+
+#[test]
+fn bottom_flip_anchors_the_bottom_for_every_height() {
+    let visible = Rect {
+        x: 0.0,
+        y: 0.0,
+        width: 1200.0,
+        height: 900.0,
+    };
+    let tip = Point { x: 400.0, y: 870.0 };
+    let target = Rect {
+        x: 380.0,
+        y: 850.0,
+        width: 50.0,
+        height: 30.0,
+    };
+    for height in [28.0, 62.0, 79.0, 80.0, 97.0, 180.0] {
+        for obstacle in [None, Some(&target)] {
+            let r = compute_tooltip_placement(&tip, (264.0, height), &visible, obstacle, &[]);
+            assert_eq!(r.y + r.height, obstacle.map_or(tip.y, |t| t.y) - 8.0);
+        }
+    }
+}
+
+#[test]
+fn locked_policy_two_thousand_seeds() {
+    if std::env::var_os("BRASS_POLICY_WORKER").is_none() {
+        assert!(
+            std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "locked_policy_two_thousand_seeds"])
+                .env("BRASS_POLICY_WORKER", "1")
+                .env("AGENT_DESKTOP_POLICY_LOCK", "headless")
+                .status()
+                .unwrap()
+                .success()
+        );
+        return;
+    }
+    let mut seed = 82_u64;
+    for _ in 0..2000 {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+        let policy = agent_desktop_core::InteractionPolicy {
+            allow_focus_steal: seed & 1 != 0,
+            allow_cursor_move: seed & 2 != 0,
+        }
+        .join(agent_desktop_core::InteractionPolicy::headed());
+        assert!(!policy.is_headed());
+        assert_eq!(
+            agent_desktop_core::InteractionPolicy::require_unlocked_input()
+                .unwrap_err()
+                .code,
+            agent_desktop_core::ErrorCode::PolicyDenied
+        );
+    }
+}

@@ -6,12 +6,14 @@ fn main() {
     println!("cargo:rerun-if-changed=src/system/appkit_bridge.m");
     println!("cargo:rerun-if-changed=src/system/screen_bridge.m");
     println!("cargo:rerun-if-changed=src/system/cursor_overlay/cursor_overlay_bridge.m");
+    println!("cargo:rerun-if-changed=src/system/cursor_overlay/cursor_overlay_tooltip.m");
     println!("cargo:rerun-if-changed=src/system/cursor_overlay/cursor_overlay_chrome_bridge.m");
     println!("cargo:rerun-if-changed=src/system/cursor_overlay/cursor_overlay_chrome.h");
     println!("cargo:rerun-if-changed=src/system/cursor_overlay/cursor_overlay_display_bridge.m");
     println!("cargo:rerun-if-changed=src/system/cursor_overlay/cursor_overlay_image_bridge.m");
     println!("cargo:rerun-if-changed=src/system/cursor_overlay/cursor_overlay_orb_bridge.m");
     println!("cargo:rerun-if-changed=src/system/cursor_overlay/cursor_overlay_codex_bridge.m");
+    println!("cargo:rerun-if-changed=src/system/cursor_overlay/cursor_overlay_brass_draw.m");
     println!("cargo:rerun-if-changed=src/system/permissions/permission_guide_bridge.m");
     println!("cargo:rerun-if-env-changed=TARGET");
     println!("cargo:rerun-if-env-changed=MACOSX_DEPLOYMENT_TARGET");

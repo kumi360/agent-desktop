@@ -1,4 +1,5 @@
 #import "cursor_overlay_chrome.h"
+#import "cursor_overlay_tooltip.m"
 #import <CoreGraphics/CoreGraphics.h>
 #import <stdbool.h>
 #import <stddef.h>
@@ -240,6 +241,7 @@ double agent_desktop_cursor_overlay_label_width(const char *label) {
 }
 
 void agent_desktop_cursor_overlay_idle(void) {
+    ADTooltipTick();
     @autoreleasepool {
         ADDragPoll();
         ADOrbTrailTick();
@@ -249,6 +251,7 @@ void agent_desktop_cursor_overlay_idle(void) {
 }
 
 void agent_desktop_cursor_overlay_stop(void) {
+    ADTooltipClose();
     ADThinkStop();
     ADOrbTrailClear();
     ADCodexReset();
@@ -549,6 +552,8 @@ bool agent_desktop_cursor_overlay_run(const AgentDesktopCursorFrame *frames,
 
             for (size_t index = 0; index < movementFrameCount; index += 1) {
                 ADMoveCursor(&frames[index], mainHeight);
+                ADTooltipFollow(frames[index].x,frames[index].y);
+                ADTooltipTick();
                 if (pointsOnArrival && frames[index].x == last->x && frames[index].y == last->y) {
                     ADPointerImageSelect(ADCursorWindow, ADPointer, true);
                     pointsOnArrival = false;

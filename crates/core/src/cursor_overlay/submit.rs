@@ -68,6 +68,12 @@ fn travel_within(
         false,
     )
     .map(|instruction| {
+        let mut instruction = instruction.with_target(cue.target.cloned());
+        if let Some(tooltip) = cue.tooltip {
+            let mut tooltip = tooltip.clone();
+            tooltip.target_frame = cue.target.cloned();
+            instruction = instruction.with_tooltip(tooltip);
+        }
         instruction
             .with_pointer(cue.pointer && context.cursor_overlay().style().pointer_image().is_some())
             .with_narration(cue.narration)

@@ -296,6 +296,8 @@ AgentDesktopTerminateResult agent_desktop_activate_application(
                 result.status = 5;
                 return result;
             }
+            const char *lock = getenv("AGENT_DESKTOP_POLICY_LOCK");
+            if (lock && strcmp(lock,"headless")==0) { result.status=2; return result; }
             result.deliveryStarted = 1;
             BOOL accepted = [app activateWithOptions:0];
             result.status = accepted ? 0 : 2;

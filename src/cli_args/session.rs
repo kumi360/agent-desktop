@@ -38,12 +38,12 @@ pub(crate) struct SessionStartArgs {
     #[arg(
         long,
         conflicts_with = "no_cursor",
-        help = "Show the purple agent cursor (the default; kept for older harnesses)"
+        help = "Show the brass agent cursor (the default; kept for older harnesses)"
     )]
     pub cursor: bool,
     #[arg(
         long,
-        help = "Start without the purple agent cursor. The cursor is on by default so a person watching always sees what the agent does; AGENT_DESKTOP_CURSOR=off does the same"
+        help = "Start without the brass agent cursor. The cursor is on by default so a person watching always sees what the agent does; AGENT_DESKTOP_CURSOR=off does the same"
     )]
     pub no_cursor: bool,
     #[arg(

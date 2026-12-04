@@ -246,3 +246,62 @@ pub(super) fn wait_for_connection(listener: &std::os::unix::net::UnixListener, t
 #[cfg(test)]
 #[path = "lifecycle_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "parent_watch_tests.rs"]
+mod parent_watch_tests;
+
+pub(super) fn parent_disconnected(fd: i32, parent: i32) -> bool {
+    if parent <= 1 {
+        return true;
+    }
+    let mut poll = libc::pollfd {
+        fd,
+        events: libc::POLLIN | libc::POLLHUP,
+        revents: 0,
+    };
+    unsafe { libc::poll(&mut poll, 1, 0) };
+    poll.revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0
+        || (poll.revents & libc::POLLIN != 0 && {
+            let mut byte = 0_u8;
+            (unsafe {
+                libc::recv(
+                    fd,
+                    (&raw mut byte).cast(),
+                    1,
+                    libc::MSG_PEEK | libc::MSG_DONTWAIT,
+                )
+            }) == 0
+        })
+}
+
+pub(super) fn owner_gone() -> bool {
+    let Ok(owner) = std::env::var("AGENT_DESKTOP_CURSOR_OWNER_PID") else {
+        return false;
+    };
+    let Ok(pid) = owner.parse::<i32>() else {
+        return true;
+    };
+    let fd = std::env::var("AGENT_DESKTOP_CURSOR_OWNER_FD")
+        .ok()
+        .and_then(|s| s.parse::<i32>().ok())
+        .unwrap_or(0);
+    (unsafe { libc::kill(pid, 0) }) != 0 || parent_disconnected(fd, pid)
+}
+
+pub(super) fn initial_control()
+-> Result<agent_desktop_core::CursorOverlayControl, agent_desktop_core::AdapterError> {
+    if let Ok(payload) = std::env::var("AGENT_DESKTOP_CURSOR_INITIAL") {
+        let control: agent_desktop_core::CursorOverlayControl = serde_json::from_str(&payload)
+            .map_err(|e| agent_desktop_core::AdapterError::internal(e.to_string()))?;
+        control.validate()?;
+        Ok(control)
+    } else {
+        super::child::read_control(std::io::stdin())
+    }
+}
+
+pub(super) fn external_stop_requested() -> bool {
+    std::env::var_os("AGENT_DESKTOP_CURSOR_STOP_FILE")
+        .is_some_and(|path| std::path::Path::new(&path).exists())
+}

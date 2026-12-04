@@ -26,7 +26,7 @@ fn window_cue_points_at_title_bar_and_narrates() {
     let clipped = super::CursorOverlayInstruction::new(point.clone(), &config, false)
         .unwrap()
         .with_narration(Some(&long));
-    assert_eq!(clipped.label().unwrap().chars().count(), 49);
+    assert_eq!(clipped.label(), Some("…"));
     let kept = super::CursorOverlayInstruction::new(point.clone(), &config, false)
         .unwrap()
         .with_narration(Some("  "));

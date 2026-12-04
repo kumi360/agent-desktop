@@ -2,7 +2,7 @@ use agent_desktop_core::{
     AdapterError, CURSOR_IDLE_REST_MS, CursorMotion, CursorMotionProfile, CursorOverlayControl,
     CursorOverlayInstruction, CursorOverlayStyle, CursorPhase, CursorPose, Point,
 };
-use std::io::Write;
+use std::io::{Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
 use std::time::{Duration, Instant};
@@ -11,7 +11,10 @@ use super::bridge;
 
 #[path = "child_socket.rs"]
 mod socket;
-use socket::{cleanup, prepare_socket, prepare_stream, read_control, socket_path};
+pub(super) fn read_control(reader: impl Read) -> Result<CursorOverlayControl, AdapterError> {
+    socket::read_control(reader)
+}
+use socket::{cleanup, prepare_socket, prepare_stream, socket_path};
 
 pub(super) const MARKER: &str = "AGENT_DESKTOP_CURSOR_OVERLAY_CHILD";
 pub(super) const SOCKET_ENV: &str = "AGENT_DESKTOP_CURSOR_OVERLAY_SOCKET";
@@ -38,7 +41,7 @@ pub(crate) fn entry_from_env() -> Option<Result<(), AdapterError>> {
 }
 
 fn run() -> Result<(), AdapterError> {
-    let initial = read_control(std::io::stdin())?;
+    let initial = super::lifecycle::initial_control()?;
     if !super::lifecycle::session_active(initial.session_id(), initial.agent_id()) {
         return Ok(());
     }
@@ -70,6 +73,13 @@ fn run() -> Result<(), AdapterError> {
     let build = super::lifecycle::BuildIdentity::current();
     let idle_exit = super::lifecycle::idle_exit_for(initial.session_id());
     loop {
+        if super::tooltip::stopped() || super::lifecycle::external_stop_requested() {
+            super::session_flow::stopped(state.at.as_ref());
+            return cleanup(socket);
+        }
+        if super::lifecycle::owner_gone() {
+            return cleanup(socket);
+        }
         if checked_session.elapsed() >= Duration::from_secs(1) {
             let ended = !super::lifecycle::session_active(initial.session_id(), initial.agent_id());
             if ended

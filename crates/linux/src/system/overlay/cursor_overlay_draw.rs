@@ -5,9 +5,21 @@ use x11rb::connection::Connection;
 use x11rb::protocol::shape::{ConnectionExt as _, SK, SO};
 use x11rb::protocol::xproto::*;
 use x11rb::rust_connection::RustConnection;
-use x11rb::wrapper::ConnectionExt as _;
 
 use super::error;
+
+#[path = "cursor_overlay_geometry.rs"]
+mod geometry;
+#[path = "cursor_overlay_window.rs"]
+mod window;
+use geometry::{CODEX_RIM, CODEX_ROUND, CODEX_SIDE, silhouette};
+
+pub(super) const CODEX_FILL_COLOUR: u32 = geometry::CODEX_FILL_COLOUR;
+pub(super) const CODEX_RIM_COLOUR: u32 = geometry::CODEX_RIM_COLOUR;
+
+pub(super) fn codex_dart(scale: f64) -> Vec<Point> {
+    geometry::codex_dart(scale)
+}
 
 pub(super) struct Overlay {
     pub(super) connection: RustConnection,
@@ -17,89 +29,7 @@ pub(super) struct Overlay {
 
 impl Overlay {
     pub(super) fn open(display: &str) -> Result<Self, AdapterError> {
-        let (connection, index) = super::connect(display)?;
-        let screen = &connection.setup().roots[index];
-        let argb_visual = super::visual::argb_visual(&connection, index)?;
-        let visual = screen
-            .allowed_depths
-            .iter()
-            .filter(|depth| depth.depth == 32)
-            .flat_map(|depth| &depth.visuals)
-            .find(|visual| {
-                visual.class == VisualClass::TRUE_COLOR
-                    && visual.visual_id == argb_visual
-                    && visual.red_mask == 0xff0000
-                    && visual.green_mask == 0xff00
-                    && visual.blue_mask == 0xff
-            })
-            .ok_or_else(|| {
-                AdapterError::not_supported("X11 cursor overlay needs an ARGB visual")
-            })?;
-        let colormap = connection.generate_id().map_err(error)?;
-        connection
-            .create_colormap(ColormapAlloc::NONE, colormap, screen.root, visual.visual_id)
-            .map_err(error)?
-            .check()
-            .map_err(error)?;
-        let window = connection.generate_id().map_err(error)?;
-        connection
-            .create_window(
-                32,
-                window,
-                screen.root,
-                0,
-                0,
-                32,
-                40,
-                0,
-                WindowClass::INPUT_OUTPUT,
-                visual.visual_id,
-                &CreateWindowAux::new()
-                    .colormap(colormap)
-                    .border_pixel(0)
-                    .background_pixel(0)
-                    .override_redirect(1),
-            )
-            .map_err(error)?
-            .check()
-            .map_err(error)?;
-        connection
-            .change_property8(
-                PropMode::REPLACE,
-                window,
-                AtomEnum::WM_NAME,
-                AtomEnum::STRING,
-                b"agent-desktop cursor overlay",
-            )
-            .map_err(error)?
-            .check()
-            .map_err(error)?;
-        connection
-            .shape_rectangles(
-                SO::SET,
-                SK::INPUT,
-                ClipOrdering::UNSORTED,
-                window,
-                0,
-                0,
-                &[],
-            )
-            .map_err(error)?
-            .check()
-            .map_err(error)?;
-        let pointer = connection
-            .query_pointer(screen.root)
-            .map_err(error)?
-            .reply()
-            .map_err(error)?;
-        Ok(Self {
-            connection,
-            window,
-            point: CursorPoint {
-                x: f64::from(pointer.root_x),
-                y: f64::from(pointer.root_y),
-            },
-        })
+        window::open(display)
     }
 
     pub(super) fn update(&mut self, control: &CursorOverlayControl) -> Result<(), AdapterError> {
@@ -395,99 +325,6 @@ impl Overlay {
     }
 
     pub(super) fn retain(self, owner: &[u8]) -> Result<(), AdapterError> {
-        let atom = self
-            .connection
-            .intern_atom(false, super::OWNER)
-            .map_err(error)?
-            .reply()
-            .map_err(error)?
-            .atom;
-        self.connection
-            .change_property8(
-                PropMode::REPLACE,
-                self.window,
-                atom,
-                AtomEnum::STRING,
-                owner,
-            )
-            .map_err(error)?
-            .check()
-            .map_err(error)?;
-        self.connection
-            .set_close_down_mode(CloseDown::RETAIN_PERMANENT)
-            .map_err(error)?
-            .check()
-            .map_err(error)?;
-        Ok(())
+        window::retain(self, owner)
     }
-}
-
-fn silhouette(polygon: &[Point], height: u16) -> Vec<Rectangle> {
-    (0..height as i16)
-        .filter_map(|y| {
-            let mut crossings: Vec<i16> = polygon
-                .iter()
-                .zip(polygon.iter().cycle().skip(1))
-                .filter_map(|(a, b)| {
-                    if (a.y <= y && b.y > y) || (b.y <= y && a.y > y) {
-                        Some(
-                            (f64::from(a.x)
-                                + f64::from(y - a.y) * f64::from(b.x - a.x) / f64::from(b.y - a.y))
-                            .round() as i16,
-                        )
-                    } else {
-                        None
-                    }
-                })
-                .collect();
-            crossings.sort_unstable();
-            Some(Rectangle {
-                x: *crossings.first()?,
-                y,
-                width: (crossings.last()? - crossings.first()? + 1) as u16,
-                height: 1,
-            })
-        })
-        .collect()
-}
-
-/// The codex dart, matching the macOS bridge: wing 12, half apex 26 degrees,
-/// notch 0.78 of the wing depth, at the rest heading of -45 degrees.
-const CODEX_WING: f64 = 12.0;
-const CODEX_HALF_APEX: f64 = 26.0;
-const CODEX_NOTCH: f64 = 0.78;
-const CODEX_RIM: f64 = 1.5;
-const CODEX_ROUND: f64 = 0.5;
-const CODEX_SIDE: f64 = 17.0;
-/// #650CEB, the fill of the purple codex arrow.
-pub(super) const CODEX_FILL_COLOUR: u32 = 0xff65_0ceb;
-pub(super) const CODEX_RIM_COLOUR: u32 = 0xffff_ffff;
-
-/// The dart's vertices in window pixels. The outer edge of the rim lands on the
-/// window origin, which is the agent's point, like the macOS tip.
-pub(super) fn codex_dart(scale: f64) -> Vec<Point> {
-    let half = CODEX_HALF_APEX.to_radians();
-    let depth = CODEX_WING * half.cos();
-    let spread = CODEX_WING * half.sin();
-    let shift = CODEX_RIM + CODEX_ROUND;
-    let turn = std::f64::consts::FRAC_PI_4;
-    [
-        (0.0, 0.0),
-        (depth, spread),
-        (depth * CODEX_NOTCH, 0.0),
-        (depth, -spread),
-    ]
-    .into_iter()
-    .map(|(x, y): (f64, f64)| {
-        let x = x + shift;
-        let (rx, ry) = (
-            x * turn.cos() - y * turn.sin(),
-            x * turn.sin() + y * turn.cos(),
-        );
-        Point {
-            x: (rx * scale).round() as i16,
-            y: (ry * scale).round() as i16,
-        }
-    })
-    .collect()
 }

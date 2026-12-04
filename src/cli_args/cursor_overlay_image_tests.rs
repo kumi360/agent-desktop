@@ -174,12 +174,12 @@ fn a_pointer_image_is_verified_and_stored_beside_the_arrow() {
 }
 
 #[test]
-fn the_default_look_is_the_purple_codex_arrow() {
+fn the_default_look_is_the_brass_codex_arrow() {
     use agent_desktop_core::CursorLook;
     let plain = parse(&[]).unwrap().enable.style.to_core().unwrap();
     assert_eq!(plain.look(), CursorLook::Codex, "no --style means codex");
     let tinted = parse(&[
-        "--accent", "#9B5CFF", "--fill", "#00FF00", "--rim", "#FF0000",
+        "--accent", "#FFB547", "--fill", "#00FF00", "--rim", "#FF0000",
     ])
     .unwrap()
     .enable

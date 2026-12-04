@@ -3,9 +3,9 @@
 Computer use for AI agents: see and operate desktop apps on macOS, Windows, and Linux through the OS accessibility tree.
 
 <p>
-  <a href="https://vercel.com/labs#labs-products"><img alt="Vercel Labs Product" src="https://img.shields.io/badge/LABS-PRODUCT-0a0a0a.svg?style=for-the-badge&amp;logo=Vercel&amp;labelColor=000000" height="28"></a>
+  <a href="https://github.com/kumi360#labs-products"><img alt="Vercel Labs Product" src="https://img.shields.io/badge/LABS-PRODUCT-0a0a0a.svg?style=for-the-badge&amp;logo=Vercel&amp;labelColor=000000" height="28"></a>
   <a href="https://www.npmjs.com/package/agent-desktop"><img alt="npm version: agent-desktop" src="https://img.shields.io/npm/v/agent-desktop.svg?style=for-the-badge&amp;labelColor=000000" height="28"></a>
-  <a href="https://github.com/vercel-labs/agent-desktop/blob/main/LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/github/license/vercel-labs/agent-desktop.svg?style=for-the-badge&amp;labelColor=000000" height="28"></a>
+  <a href="https://github.com/kumi360/agent-desktop/blob/main/LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/github/license/kumi360/agent-desktop.svg?style=for-the-badge&amp;labelColor=000000" height="28"></a>
   <a href="https://www.npmjs.com/package/agent-desktop"><img alt="npm downloads per month: agent-desktop" src="https://img.shields.io/npm/dm/agent-desktop.svg?style=for-the-badge&amp;labelColor=000000&amp;label=npm%20downloads" height="28"></a>
 </p>
 
@@ -23,7 +23,7 @@ agent-desktop permissions --guide   # macOS: walks you through the Accessibility
 
 Bun, Yarn and pnpm can install the same package. It includes native binaries and platform helpers for x64 and ARM64.
 For direct execution without a JavaScript launcher, download the matching native archive from
-[GitHub Releases](https://github.com/vercel-labs/agent-desktop/releases) and keep its helper beside the executable.
+[GitHub Releases](https://github.com/kumi360/agent-desktop/releases) and keep its helper beside the executable.
 
 On macOS and Linux, Homebrew also works: `brew install agent-desktop`. There is no official Scoop package yet.
 The repository no longer maintains a custom Homebrew tap or Scoop bucket.
@@ -98,10 +98,10 @@ agent-desktop skills get platform     # what differs on the OS you run on
 agent-desktop <command> --help        # flags for one command
 ```
 
-Install the skill into an agent harness from [skills.sh](https://skills.sh/vercel-labs/agent-desktop/agent-desktop):
+Install the skill into an agent harness from [skills.sh](https://skills.sh/kumi360/agent-desktop/agent-desktop):
 
 ```bash
-npx skills add https://github.com/vercel-labs/agent-desktop --skill agent-desktop
+npx skills add https://github.com/kumi360/agent-desktop --skill agent-desktop
 ```
 
 Or add this to your `AGENTS.md`:

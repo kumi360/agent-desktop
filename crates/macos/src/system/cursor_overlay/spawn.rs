@@ -111,12 +111,34 @@ fn spawn(
             "Cursor overlay instruction exceeds the transport limit",
         ));
     }
-    let mut child = Command::new(executable)
+    let mut command = Command::new(executable);
+    if let Ok(fd) = std::env::var("AGENT_DESKTOP_CURSOR_OWNER_FD") {
+        use std::os::fd::{FromRawFd, OwnedFd};
+        let fd = fd
+            .parse::<i32>()
+            .map_err(|_| AdapterError::internal("Invalid overlay owner pipe"))?;
+        let duplicate = unsafe { libc::dup(fd) };
+        if duplicate < 0 {
+            return Err(AdapterError::internal("Overlay owner pipe closed"));
+        }
+        command
+            .env(
+                "AGENT_DESKTOP_CURSOR_INITIAL",
+                String::from_utf8_lossy(&payload).as_ref(),
+            )
+            .stdin(Stdio::from(unsafe { OwnedFd::from_raw_fd(duplicate) }));
+    } else {
+        command.stdin(Stdio::piped());
+    }
+    if let Some(agent) = control.agent_id() {
+        command.env("AGENT_DESKTOP_AGENT_ID", agent);
+    }
+    let owned = std::env::var_os("AGENT_DESKTOP_CURSOR_OWNER_PID").is_some();
+    let mut child = command
         .env(MARKER, super::endpoint::PROTOCOL_VERSION)
         .env(SOCKET_ENV, socket)
         .process_group(0)
         .current_dir("/")
-        .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
@@ -124,26 +146,28 @@ fn spawn(
             AdapterError::internal("Could not start the macOS cursor overlay")
                 .with_platform_detail(error.to_string())
         })?;
-    let Some(mut stdin) = child.stdin.take() else {
-        let exited = terminate_child(&mut child);
-        return Err(AdapterError::internal(if exited {
-            "Cursor overlay child did not expose its input pipe"
-        } else {
-            "Cursor overlay child could not be reaped after startup failure"
-        }));
-    };
-    if let Err(error) = stdin.write_all(&payload) {
-        if !terminate_child(&mut child) {
-            return Err(AdapterError::internal(
-                "Cursor overlay child did not exit after startup failure",
-            ));
+    if !owned {
+        let Some(mut stdin) = child.stdin.take() else {
+            let exited = terminate_child(&mut child);
+            return Err(AdapterError::internal(if exited {
+                "Cursor overlay child did not expose its input pipe"
+            } else {
+                "Cursor overlay child could not be reaped after startup failure"
+            }));
+        };
+        if let Err(error) = stdin.write_all(&payload) {
+            if !terminate_child(&mut child) {
+                return Err(AdapterError::internal(
+                    "Cursor overlay child did not exit after startup failure",
+                ));
+            }
+            return Err(
+                AdapterError::internal("Could not send the cursor overlay control")
+                    .with_platform_detail(error.to_string()),
+            );
         }
-        return Err(
-            AdapterError::internal("Could not send the cursor overlay control")
-                .with_platform_detail(error.to_string()),
-        );
+        drop(stdin);
     }
-    drop(stdin);
     while Instant::now() < deadline {
         if UnixStream::connect(socket).is_ok() {
             thread::spawn(move || {

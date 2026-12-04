@@ -24,10 +24,10 @@ pub const CURSOR_THINK_DELAY_MS: u64 = 700;
 pub const CURSOR_INTRO_HOLD_MS: u64 = 1_500;
 
 /// How long the closing note stays beside the cursor before it fades out.
-pub const CURSOR_FAREWELL_HOLD_MS: u64 = 1_500;
+pub const CURSOR_FAREWELL_HOLD_MS: u64 = 2_000;
 
 /// What the cursor says when its session ends.
-pub const CURSOR_FAREWELL: &str = "Completed, ending session";
+pub const CURSOR_FAREWELL: &str = "Done";
 
 /// How long the overlay stays visible with no instruction before it rests.
 pub const CURSOR_IDLE_REST_MS: u64 = 6_000;
