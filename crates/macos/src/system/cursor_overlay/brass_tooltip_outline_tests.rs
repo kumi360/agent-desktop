@@ -153,3 +153,27 @@ fn click_outline_renders_on_element_frame_with_spec_wash_stroke_glow_shadow() {
         }
     }
 }
+
+#[test]
+fn offscreen_tooltip_stop_signals_only_its_own_session() {
+    use std::ffi::{CString, c_char};
+    use std::os::unix::ffi::OsStrExt;
+
+    unsafe extern "C" {
+        fn agent_desktop_tooltip_activate_stop_offscreen(signal_path: *const c_char);
+    }
+    let directory =
+        std::env::temp_dir().join(format!("agent-desktop-tooltip-stop-{}", std::process::id()));
+    std::fs::create_dir(&directory).unwrap();
+    let target = directory.join("agent-a.stop");
+    let peer = directory.join("agent-b.stop");
+    let path = CString::new(target.as_os_str().as_bytes()).unwrap();
+    unsafe { agent_desktop_tooltip_activate_stop_offscreen(path.as_ptr()) };
+    assert_eq!(
+        std::fs::read_to_string(&target).unwrap(),
+        "stopped_by_user\n"
+    );
+    assert!(!peer.exists());
+    std::fs::remove_file(target).unwrap();
+    std::fs::remove_dir(directory).unwrap();
+}

@@ -22,15 +22,24 @@ pub(crate) fn dispatch(
                 no_trace: s.no_trace,
                 screenshots: s.screenshots,
             })?;
-            if show_cursor {
+            if show_cursor && !super::managed_activity::managed() {
                 show_default_cursor(adapter, &mut value, s.multi_agent, &intro)?;
             }
             Ok(value)
         }
         SessionAction::End(e) => {
             let id = resolve_end_session_id(e.id, context.session_id())?;
+            if super::managed_activity::managed() && Some(id.as_str()) != context.session_id() {
+                return Err(AppError::invalid_input(
+                    "Computer use cannot end another session.",
+                ));
+            }
             let value = session::execute(session::SessionAction::End { id: id.clone() })?;
-            super::cursor_overlay::tear_down(adapter, &CursorOverlayControl::disable(id))?;
+            if super::managed_activity::managed() {
+                eprintln!("OPENBOT_DESKTOP_ACTIVE {{\"ending\":true}}");
+            } else {
+                super::cursor_overlay::tear_down(adapter, &CursorOverlayControl::disable(id))?;
+            }
             Ok(value)
         }
         SessionAction::List => session::execute(session::SessionAction::List),

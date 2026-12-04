@@ -73,6 +73,16 @@ fn terminate_running_application(
     {
         return Ok(CloseOutcome::AlreadyGone);
     }
+    if agent_desktop_core::InteractionPolicy::headless_locked() {
+        let cutoff = crate::tree::locator_deadline::from_operation(deadline)?;
+        let focused = crate::system::window::window_inventory::focused_application_pid(cutoff)?;
+        if focused.is_none() || focused == Some(identity.pid()) {
+            return Err(before_termination_request(AdapterError::new(
+                ErrorCode::PolicyDenied,
+                "Headless computer use cannot close the focused application.",
+            )));
+        }
+    }
     let outcome = crate::system::appkit_bridge::terminate(
         identity.pid(),
         identity.launch_time_seconds(),

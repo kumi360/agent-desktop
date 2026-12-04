@@ -344,14 +344,16 @@ static NSString *ADTooltipFit(NSString *text, CGFloat width, CGFloat size) {
 static void ADTooltipLayout(void);
 
 @interface ADTooltipStopTarget : NSObject
+@property (nonatomic, copy) NSString *signalPath;
 - (void)stop:(id)sender;
 @end
 @implementation ADTooltipStopTarget
 - (void)stop:(id)sender {
     (void)sender;
     if (ADTooltipStoppedAt>0) return;
-    NSString *path=NSProcessInfo.processInfo.environment[@"AGENT_DESKTOP_STOP_SIGNAL_FILE"];
-    if (path.length) [@"stopped_by_user\n" writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    NSString *path=self.signalPath;
+    if (!path.length || ![@"stopped_by_user\n" writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil]) return;
+    if (!ADTooltipWindow) return;
     ADTooltipStoppedAt=CACurrentMediaTime();
     ADTooltipHovered=NO;
     NSMutableDictionary *stopped=[ADTooltipData mutableCopy];
@@ -527,6 +529,7 @@ void agent_desktop_cursor_tooltip(const char *json, const double *rect, double x
             ADTooltipWindow.level=NSPopUpMenuWindowLevel+2;
             ADTooltipWindow.collectionBehavior=NSWindowCollectionBehaviorCanJoinAllSpaces|NSWindowCollectionBehaviorFullScreenAuxiliary|NSWindowCollectionBehaviorStationary;
             ADTooltipWindow.contentView.wantsLayer=YES; ADTooltipStop=[ADTooltipStopTarget new];
+            ADTooltipStop.signalPath=NSProcessInfo.processInfo.environment[@"AGENT_DESKTOP_STOP_SIGNAL_FILE"];
         }
         NSRect prevCard=ADTooltipCardScreenFrame();
         BOOL flipped=ADTooltipWindow.isVisible && ((cardFrame.origin.x-x)*(prevCard.origin.x-ADTooltipAnchor.x)<0);
@@ -569,3 +572,12 @@ bool agent_desktop_cursor_tooltip_stopped(void) { return ADTooltipStoppedAt>0; }
 void ADTooltipSetAlpha(double alpha) { if (ADTooltipWindow) ADTooltipWindow.alphaValue=alpha; }
 void ADTooltipHide(void) { if (ADTooltipWindow) { [ADTooltipWindow orderOut:nil]; ADTooltipWindow.alphaValue=1; } }
 void ADTooltipClose(void) { [ADTooltipWindow orderOut:nil]; ADTooltipWindow=nil; }
+
+void agent_desktop_tooltip_activate_stop_offscreen(const char *signal_path) {
+    @autoreleasepool {
+        if (!signal_path) return;
+        ADTooltipStopTarget *target=[ADTooltipStopTarget new];
+        target.signalPath=[NSString stringWithUTF8String:signal_path];
+        [target stop:nil];
+    }
+}

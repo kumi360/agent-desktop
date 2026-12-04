@@ -11,6 +11,8 @@ pub enum CursorOverlayControl {
         session_id: String,
         label: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        tooltip: Option<Box<super::tooltip::CursorTooltip>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         agent_id: Option<String>,
         #[serde(default)]
         style: CursorOverlayStyle,
@@ -47,6 +49,7 @@ impl CursorOverlayControl {
         Self::Enable {
             session_id,
             label: CURSOR_OVERLAY_GREETING.into(),
+            tooltip: None,
             agent_id: None,
             style,
             motion: CursorMotionProfile::default(),
@@ -62,6 +65,23 @@ impl CursorOverlayControl {
             *label = text.trim().to_owned();
         }
         self
+    }
+
+    pub fn with_opening_tooltip(mut self, tooltip: super::tooltip::CursorTooltip) -> Self {
+        if let Self::Enable {
+            tooltip: opening, ..
+        } = &mut self
+        {
+            *opening = Some(Box::new(tooltip));
+        }
+        self
+    }
+
+    pub fn opening_tooltip(&self) -> Option<&super::tooltip::CursorTooltip> {
+        match self {
+            Self::Enable { tooltip, .. } => tooltip.as_deref(),
+            _ => None,
+        }
     }
 
     pub fn style(&self) -> Option<&CursorOverlayStyle> {

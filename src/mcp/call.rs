@@ -1,7 +1,7 @@
 //! Runs one tool call as a child process of this same binary and maps its JSON envelope to an MCP result.
 
 use serde_json::{Map, Value, json};
-use std::io::Read;
+use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
@@ -18,6 +18,8 @@ pub(crate) fn call(
     globals: &[String],
     calls: &Calls,
     id: &Value,
+    cues: Option<&Value>,
+    activity: impl Fn(&str) + Send,
 ) -> Value {
     let argv = match tool.argv(arguments) {
         Ok(argv) => argv,
@@ -28,13 +30,21 @@ pub(crate) fn call(
         Err(error) => return error_result(&format!("Cannot locate agent-desktop: {error}")),
     };
     let mut command = child_command(&exe, tool, argv, globals);
+    if super::activity_events() {
+        if let Some(cues) = cues.filter(|cues| cues.is_array()) {
+            let cues = cues.to_string();
+            if cues.len() < 64 * 1024 {
+                command.env("AGENT_DESKTOP_CURRENT_CUES", cues);
+            }
+        }
+    }
     let (stdout, stderr) = match calls.start(id, &mut command) {
         None => return error_result(CANCELLED),
         Some(Err(error)) => return error_result(&format!("Cannot run agent-desktop: {error}")),
         Some(Ok(pipes)) => pipes,
     };
     let (stdout, stderr) = std::thread::scope(|scope| {
-        let stderr = scope.spawn(|| read_all(stderr));
+        let stderr = scope.spawn(move || read_stderr(stderr, activity));
         (read_all(stdout), stderr.join().unwrap_or_default())
     });
     let Some(mut child) = calls.take(id) else {
@@ -80,6 +90,28 @@ fn child_command(exe: &Path, tool: &Tool, argv: Vec<String>, globals: &[String])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     command
+}
+
+fn read_stderr(pipe: Option<impl Read>, activity: impl Fn(&str)) -> Vec<u8> {
+    let Some(pipe) = pipe else { return Vec::new() };
+    let mut input = BufReader::new(pipe);
+    let mut line = Vec::new();
+    let mut diagnostics = Vec::new();
+    while input
+        .read_until(b'\n', &mut line)
+        .is_ok_and(|bytes| bytes > 0)
+    {
+        if let Some(command) = line
+            .strip_prefix(b"OPENBOT_DESKTOP_ACTIVE ")
+            .and_then(|raw| std::str::from_utf8(raw).ok())
+        {
+            activity(command.trim_end());
+        } else {
+            diagnostics.extend_from_slice(&line);
+        }
+        line.clear();
+    }
+    diagnostics
 }
 
 fn read_all(pipe: Option<impl Read>) -> Vec<u8> {

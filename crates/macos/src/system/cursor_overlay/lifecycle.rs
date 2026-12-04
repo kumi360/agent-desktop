@@ -1,9 +1,6 @@
-//! Keeps overlays from outliving their purpose: a running overlay retires
-//! itself when the binary it was started from is replaced or it has been idle
-//! too long, and a new overlay first retires every other overlay process of
-//! this user that belongs to another session, whatever build or protocol it
-//! came from. One session's cursor is on screen at a time, never an orphan.
+//! Overlay lifetime, ownership checks and cleanup.
 
+use agent_desktop_core::session::{self, SessionManifest};
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -55,42 +52,60 @@ pub(super) fn should_retire(
     !dragging && quiet_for >= idle_exit
 }
 
-/// Stops every overlay process of this user whose socket does not belong to
-/// `session_id`: orphans of sessions that were never ended, older builds and
-/// older protocols. Returns the pids it stopped.
-pub(super) fn retire_other_overlays(session_id: &str) -> Vec<i32> {
-    let (Ok(directories), Ok(keep)) = (
+/// The shared short-socket directory contains endpoints from multiple profiles.
+/// Only a manifest from this root (or its salted ambient endpoint) can establish
+/// ownership of a live socket. Unknown peers are left to their own cleanup.
+pub(super) fn retire_other_overlays(session_id: &str) {
+    let (Ok(root), Ok(directories), Ok(manifests)) = (
+        session::agent_desktop_dir(),
         super::endpoint::socket_directories(),
-        super::endpoint::session_prefix(session_id),
+        session::list_sessions(),
     ) else {
-        return Vec::new();
+        return;
     };
-    let mut stopped = Vec::new();
     for socket in overlay_sockets(&directories) {
-        let name = socket
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        if name.starts_with(&keep) {
+        let Some(name) = socket.file_name().and_then(|name| name.to_str()) else {
             continue;
-        }
-        let pid = match overlay_owner(&socket) {
-            Owner::Live(pid) => pid,
-            Owner::Dead => {
-                if left_behind(&socket) {
-                    let _ = std::fs::remove_file(&socket);
-                }
-                continue;
-            }
-            Owner::Other => continue,
         };
-        if unsafe { libc::kill(pid, libc::SIGTERM) } == 0 {
-            tracing::info!(pid, socket = %name, "retired another cursor overlay");
-            let _ = std::fs::remove_file(&socket);
-            stopped.push(pid);
+        let current = super::endpoint::belongs_to_session(&root, name, session_id);
+        let mut matches = manifests
+            .iter()
+            .filter(|manifest| super::endpoint::belongs_to_session(&root, name, &manifest.id));
+        let known = matches.next();
+        let ambient =
+            super::endpoint::belongs_to_session(&root, name, agent_desktop_core::AMBIENT_CURSOR_ID);
+        let may_retire = (ambient || known.is_some_and(retirable_session))
+            && matches.all(retirable_session)
+            && known.is_none_or(|manifest| {
+                session::read_manifest(&manifest.id)
+                    .ok()
+                    .flatten()
+                    .as_ref()
+                    .is_some_and(retirable_session)
+            });
+        match overlay_owner(&socket) {
+            Owner::Live(pid) if !current && may_retire => {
+                if unsafe { libc::kill(pid, libc::SIGTERM) } == 0 {
+                    tracing::info!(pid, socket = %name, "retired another cursor overlay from this profile");
+                }
+            }
+            Owner::Dead
+                if (ambient
+                    || known.is_some()
+                    || super::endpoint::is_profile_local(&root, &socket))
+                    && left_behind(&socket) =>
+            {
+                let _ = std::fs::remove_file(&socket);
+            }
+            _ => {}
         }
     }
-    stopped
+}
+
+fn retirable_session(manifest: &SessionManifest) -> bool {
+    manifest.ended_at.is_some()
+        || !manifest.cursor_overlay.is_enabled()
+        || !manifest.cursor_overlay.is_multi_agent()
 }
 
 pub(super) fn is_overlay_socket_name(name: &str) -> bool {
@@ -306,9 +321,9 @@ pub(super) fn external_stop_requested() -> bool {
         .is_some_and(|path| std::path::Path::new(&path).exists())
 }
 
-pub(super) fn external_done_requested() -> bool {
-    std::env::var_os("AGENT_DESKTOP_CURSOR_DONE_FILE")
-        .is_some_and(|path| std::path::Path::new(&path).exists())
+fn external_done_message() -> Option<String> {
+    let path = std::env::var_os("AGENT_DESKTOP_CURSOR_DONE_FILE")?;
+    std::fs::read_to_string(path).ok()
 }
 
 pub(super) fn check_forced_exit(at: Option<&agent_desktop_core::Point>) -> bool {
@@ -316,8 +331,8 @@ pub(super) fn check_forced_exit(at: Option<&agent_desktop_core::Point>) -> bool 
         super::session_flow::stopped(at);
         return true;
     }
-    if external_done_requested() {
-        super::session_flow::farewell(at, true);
+    if let Some(message) = external_done_message() {
+        super::session_flow::farewell_with_message(at, Some(&message));
         return true;
     }
     owner_gone()

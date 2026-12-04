@@ -57,11 +57,20 @@ fn write_marker(env_key: &str, payload: &[u8]) {
 }
 
 pub(super) fn publish_stop() {
+    if std::env::var_os("AGENT_DESKTOP_STOP_SIGNAL_FILE")
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .is_some_and(|signal| signal.trim() == "abort")
+    {
+        return;
+    }
     write_marker("AGENT_DESKTOP_CURSOR_STOP_FILE", b"stopped_by_user\n");
 }
 
-pub(super) fn publish_done() {
-    write_marker("AGENT_DESKTOP_CURSOR_DONE_FILE", b"done\n");
+pub(super) fn publish_done(steps: Option<u64>) {
+    let message = steps
+        .filter(|steps| *steps > 0)
+        .map_or_else(|| "Done".into(), |steps| format!("Done · {steps} steps"));
+    write_marker("AGENT_DESKTOP_CURSOR_DONE_FILE", message.as_bytes());
 }
 
 fn now_millis() -> u64 {

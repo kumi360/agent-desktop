@@ -4,6 +4,7 @@ mod cursor_overlay;
 mod disposition;
 mod interaction;
 mod keyboard_mouse;
+pub(crate) mod managed_activity;
 mod notifications;
 mod observation;
 mod overlay_skipped;
@@ -32,14 +33,24 @@ use serde_json::Value;
 use crate::cli::Commands;
 
 pub(crate) fn dispatch(
-    mut cmd: Commands,
+    cmd: Commands,
     adapter: &dyn PlatformAdapter,
     permission_report: &PermissionReport,
     context: &CommandContext,
 ) -> Result<Value, AppError> {
+    dispatch_step(cmd, adapter, permission_report, context, None)
+}
+
+pub(crate) fn dispatch_step(
+    mut cmd: Commands,
+    adapter: &dyn PlatformAdapter,
+    permission_report: &PermissionReport,
+    context: &CommandContext,
+    batch_index: Option<usize>,
+) -> Result<Value, AppError> {
     let read_only = !cmd.is_mutating();
     let stdin = crate::cli_args::stdin::input(&mut cmd).is_some();
-    let result = dispatch_command(cmd, adapter, permission_report, context)
+    let result = dispatch_command(cmd, adapter, permission_report, context, batch_index)
         .map_err(|error| disposition::settle_unknown_delivery(error, read_only));
     crate::cli_args::stdin::redact_result(result, stdin)
 }
@@ -49,6 +60,7 @@ fn dispatch_command(
     adapter: &dyn PlatformAdapter,
     permission_report: &PermissionReport,
     context: &CommandContext,
+    batch_index: Option<usize>,
 ) -> Result<Value, AppError> {
     tracing::debug!("dispatch: {}", cmd.name());
     let overlay_session = if cmd.is_mutating() && context.is_headed() {
@@ -65,6 +77,10 @@ fn dispatch_command(
     } else {
         context.command_scope(cmd.name())?
     };
+    managed_activity::begin(&cmd, adapter, context, batch_index)?;
+    if managed_activity::managed() {
+        crate::command_policy::headless_lock::check_command(&cmd, context.is_headed())?;
+    }
     if let Some(session_id) = overlay_session.as_ref() {
         let _ = adapter.update_cursor_overlay(&CursorOverlayControl::hide(session_id.clone()));
     }

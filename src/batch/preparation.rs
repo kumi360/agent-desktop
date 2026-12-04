@@ -42,6 +42,17 @@ pub(super) fn prepare(
     parsed
         .into_iter()
         .map(|(index, name, command, session)| {
+            if crate::dispatch::managed_activity::managed()
+                && session
+                    .as_deref()
+                    .is_some_and(|id| Some(id) != context.session_id())
+            {
+                return Err(located_error(
+                    index,
+                    &name,
+                    AppError::invalid_input("Computer use cannot act in another session."),
+                ));
+            }
             let item_context = context
                 .for_batch_item(session)
                 .map_err(|error| located_error(index, &name, error))?;

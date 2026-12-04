@@ -4,14 +4,15 @@ mod call;
 mod calls;
 mod catalog;
 mod lifetime;
+mod wire;
 
 use clap::{ArgAction, ArgMatches, Command, CommandFactory, parser::ValueSource};
 use serde_json::{Map, Value, json};
-use std::io::{BufRead, Write};
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
 
 use crate::cli::Cli;
+use wire::{RpcError, read_message, write_line};
 
 const MODERN_VERSION: &str = "2026-07-28";
 const LEGACY_VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -81,17 +82,18 @@ pub(crate) fn serve(matches: &ArgMatches) -> ExitCode {
     });
     let mut running = Vec::new();
     let mut urgent_exit = false;
+    let mut completed_steps = None;
     loop {
         if lifetime::stopped() {
             lifetime::publish_stop();
             drop(lifetime_guard.take());
-            server.calls.cancel_all();
+            server.calls.cancel_all_sync();
             urgent_exit = true;
             break;
         }
         if lifetime::parent_exited(initial_ppid) {
             drop(lifetime_guard.take());
-            server.calls.cancel_all();
+            server.calls.cancel_all_sync();
             urgent_exit = true;
             break;
         }
@@ -102,11 +104,11 @@ pub(crate) fn serve(matches: &ArgMatches) -> ExitCode {
                 if lifetime::stopped() {
                     lifetime::publish_stop();
                     drop(lifetime_guard.take());
-                    server.calls.cancel_all();
+                    server.calls.cancel_all_sync();
                     urgent_exit = true;
                 } else if lifetime::parent_exited(initial_ppid) {
                     drop(lifetime_guard.take());
-                    server.calls.cancel_all();
+                    server.calls.cancel_all_sync();
                     urgent_exit = true;
                 }
                 break;
@@ -129,6 +131,10 @@ pub(crate) fn serve(matches: &ArgMatches) -> ExitCode {
                 continue;
             }
         };
+        if activity_events() && message["method"] == "notifications/desktop-done" {
+            completed_steps = message["params"]["steps"].as_u64();
+            continue;
+        }
         let server = Arc::clone(&server);
         let out = Arc::clone(&out);
         if message["method"] != "tools/call" {
@@ -150,6 +156,10 @@ pub(crate) fn serve(matches: &ArgMatches) -> ExitCode {
         }
         running.push(std::thread::spawn(move || server.respond(&out, &message)));
     }
+    if activity_events() && !urgent_exit {
+        lifetime::publish_done(completed_steps);
+        server.calls.cancel_all_sync();
+    }
     if urgent_exit || agent_desktop_core::InteractionPolicy::headless_locked() {
         let wait_ms = if urgent_exit { 200 } else { 800 };
         let deadline = std::time::Instant::now() + std::time::Duration::from_millis(wait_ms);
@@ -163,10 +173,10 @@ pub(crate) fn serve(matches: &ArgMatches) -> ExitCode {
             server.calls.cancel_all_sync();
         }
         if !urgent_exit {
+            lifetime::publish_done(completed_steps);
             if let Some(ref sid) = session_id {
                 lifetime::end_session_manifest(sid);
             }
-            lifetime::publish_done();
         }
         drop(lifetime_guard.take());
         if !running.is_empty() {
@@ -179,34 +189,10 @@ pub(crate) fn serve(matches: &ArgMatches) -> ExitCode {
         if let Some(ref sid) = session_id {
             lifetime::end_session_manifest(sid);
         }
-        lifetime::publish_done();
+        lifetime::publish_done(completed_steps);
         drop(lifetime_guard.take());
     }
     ExitCode::SUCCESS
-}
-
-fn read_message(input: &mut impl BufRead) -> Option<Result<Vec<u8>, RpcError>> {
-    let mut line = Vec::new();
-    loop {
-        line.clear();
-        let limit = u64::try_from(MAX_MESSAGE_BYTES).unwrap_or(u64::MAX) + 1;
-        let read = std::io::Read::take(&mut *input, limit)
-            .read_until(b'\n', &mut line)
-            .ok()?;
-        if read == 0 {
-            return None;
-        }
-        if line.len() > MAX_MESSAGE_BYTES && line.last() != Some(&b'\n') {
-            input.skip_until(b'\n').ok()?;
-            return Some(Err(RpcError::new(
-                -32600,
-                format!("Invalid Request: message exceeds {MAX_MESSAGE_BYTES} bytes"),
-            )));
-        }
-        if !line.trim_ascii().is_empty() {
-            return Some(Ok(line));
-        }
-    }
 }
 
 struct Server {
@@ -228,7 +214,11 @@ impl Server {
         };
         let method = message["method"].as_str().unwrap_or_default();
         let params = message.get("params").cloned().unwrap_or_else(|| json!({}));
-        let result = self.handle(&id, method, &params);
+        let result = self.handle_with_activity(&id, method, &params, |command| {
+            if activity_events() && let Ok(cue) = serde_json::from_str::<Value>(command) {
+                write_line(out, &json!({ "jsonrpc": "2.0", "method": "desktop/active", "params": { "requestId": id, "command": cue["command"], "index": cue["index"], "ending": cue["ending"] } }));
+            }
+        });
         if method == "tools/call" && !self.calls.finish(&id) {
             return;
         }
@@ -257,7 +247,18 @@ impl Server {
         );
     }
 
+    #[cfg(test)]
     fn handle(&self, id: &Value, method: &str, params: &Value) -> Result<Value, RpcError> {
+        self.handle_with_activity(id, method, params, |_| {})
+    }
+
+    fn handle_with_activity(
+        &self,
+        id: &Value,
+        method: &str,
+        params: &Value,
+        activity: impl Fn(&str) + Send,
+    ) -> Result<Value, RpcError> {
         if let Some(requested) = params["_meta"][PROTOCOL_VERSION_META].as_str() {
             if requested != MODERN_VERSION {
                 return Err(
@@ -282,7 +283,7 @@ impl Server {
                 "ttlMs": TOOLS_TTL_MS,
                 "cacheScope": "public",
             }),
-            "tools/call" => self.call(id, params)?,
+            "tools/call" => self.call(id, params, activity)?,
             other => return Err(RpcError::new(-32601, format!("Method not found: {other}"))),
         };
         result["resultType"] = Value::from("complete");
@@ -290,7 +291,12 @@ impl Server {
         Ok(result)
     }
 
-    fn call(&self, id: &Value, params: &Value) -> Result<Value, RpcError> {
+    fn call(
+        &self,
+        id: &Value,
+        params: &Value,
+        activity: impl Fn(&str) + Send,
+    ) -> Result<Value, RpcError> {
         let name = params["name"]
             .as_str()
             .ok_or_else(|| RpcError::new(-32602, "tools/call requires a tool name"))?;
@@ -304,7 +310,15 @@ impl Server {
             Some(Value::Object(arguments)) => arguments.clone(),
             Some(_) => return Err(RpcError::new(-32602, "Tool arguments must be an object")),
         };
-        Ok(call::call(tool, &arguments, &self.globals, &self.calls, id))
+        Ok(call::call(
+            tool,
+            &arguments,
+            &self.globals,
+            &self.calls,
+            id,
+            params.pointer("/_meta/openbotDesktopCues"),
+            activity,
+        ))
     }
 }
 
@@ -315,10 +329,24 @@ fn initialize(params: &Value) -> Value {
         .unwrap_or(&LEGACY_VERSIONS[0]);
     json!({
         "protocolVersion": version,
-        "capabilities": { "tools": {} },
+        "capabilities": capabilities(),
         "serverInfo": server_info(),
         "instructions": INSTRUCTIONS,
     })
+}
+
+fn activity_events() -> bool {
+    cfg!(target_os = "macos")
+        && std::env::var_os("AGENT_DESKTOP_ACTIVITY_EVENTS").is_some()
+        && agent_desktop_core::InteractionPolicy::headless_locked()
+}
+
+fn capabilities() -> Value {
+    let mut capabilities = json!({ "tools": {} });
+    if activity_events() {
+        capabilities["experimental"] = json!({ "openbotDesktopActivity": true });
+    }
+    capabilities
 }
 
 fn supported_versions() -> Vec<&'static str> {
@@ -347,48 +375,6 @@ fn forwarded_globals(matches: &ArgMatches) -> Vec<String> {
         }
     }
     globals
-}
-
-fn write_line(out: &Mutex<std::io::Stdout>, message: &Value) {
-    let Ok(mut out) = out.lock() else { return };
-    let mut line = message.to_string();
-    line.push('\n');
-    if out
-        .write_all(line.as_bytes())
-        .and_then(|()| out.flush())
-        .is_err()
-    {
-        eprintln!("agent-desktop mcp: failed to write to stdout");
-    }
-}
-
-struct RpcError {
-    code: i64,
-    message: String,
-    data: Option<Value>,
-}
-
-impl RpcError {
-    fn new(code: i64, message: impl Into<String>) -> Self {
-        Self {
-            code,
-            message: message.into(),
-            data: None,
-        }
-    }
-
-    fn with_data(mut self, data: Value) -> Self {
-        self.data = Some(data);
-        self
-    }
-
-    fn response(&self, id: Value) -> Value {
-        let mut error = json!({ "code": self.code, "message": self.message });
-        if let Some(data) = &self.data {
-            error["data"] = data.clone();
-        }
-        json!({ "jsonrpc": "2.0", "id": id, "error": error })
-    }
 }
 
 #[cfg(test)]

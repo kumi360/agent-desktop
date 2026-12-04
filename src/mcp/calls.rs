@@ -84,15 +84,6 @@ impl Calls {
             .is_some_and(|slot| !matches!(slot, Slot::Cancelled))
     }
 
-    pub(super) fn cancel_all(&self) {
-        let ids = self.lock().keys().cloned().collect::<Vec<_>>();
-        for id in ids {
-            if let Ok(value) = serde_json::from_str(&id) {
-                self.cancel(&value);
-            }
-        }
-    }
-
     pub(super) fn cancel_all_sync(&self) {
         let mut children = Vec::new();
         {

@@ -65,6 +65,10 @@ pub(super) fn open(
 /// screen never claims a task finished when it did not. Nothing is drawn when
 /// the cursor was never placed.
 pub(super) fn farewell(at: Option<&Point>, completed: bool) {
+    farewell_with_message(at, completed.then_some(CURSOR_FAREWELL));
+}
+
+pub(super) fn farewell_with_message(at: Option<&Point>, message: Option<&str>) {
     let Some(at) = at else {
         return;
     };
@@ -76,11 +80,11 @@ pub(super) fn farewell(at: Option<&Point>, completed: bool) {
     } else {
         FAREWELL_FADE_SECONDS
     };
-    if !completed {
+    let Some(message) = message else {
         bridge::fade_out(fade);
         return;
-    }
-    let Ok(note) = still(at, Some(CURSOR_FAREWELL)) else {
+    };
+    let Ok(note) = still(at, Some(message)) else {
         return;
     };
     let pace = RenderPace {

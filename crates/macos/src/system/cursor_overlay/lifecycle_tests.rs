@@ -93,3 +93,24 @@ fn only_a_session_ended_on_purpose_counts_as_completed() {
     assert!(!session_completed(agent_desktop_core::AMBIENT_CURSOR_ID));
     assert!(!session_completed("no-such-session-for-this-test"));
 }
+
+#[test]
+fn active_multi_agent_manifest_preserves_live_peer_until_it_ends() {
+    let mut manifest = SessionManifest {
+        id: "test-peer".into(),
+        name: None,
+        created_at: 1,
+        ended_at: None,
+        trace: session::SessionTraceMode::Off,
+        artifacts: session::ArtifactsMode::Events,
+        cursor_overlay: agent_desktop_core::CursorOverlayConfig::enabled(None, 6)
+            .unwrap()
+            .with_multi_agent(true),
+    };
+    assert!(!retirable_session(&manifest));
+    manifest.ended_at = Some(2);
+    assert!(retirable_session(&manifest));
+    manifest.ended_at = None;
+    manifest.cursor_overlay = manifest.cursor_overlay.with_multi_agent(false);
+    assert!(retirable_session(&manifest));
+}

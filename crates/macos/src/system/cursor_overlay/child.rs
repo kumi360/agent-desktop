@@ -1,5 +1,5 @@
 use agent_desktop_core::{
-    AdapterError, CURSOR_IDLE_REST_MS, CursorMotion, CursorMotionProfile, CursorOverlayControl,
+    AdapterError, CURSOR_IDLE_REST_MS, CursorMotionProfile, CursorOverlayControl,
     CursorOverlayInstruction, CursorOverlayStyle, CursorPhase, CursorPose, Point,
 };
 use std::io::{Read, Write};
@@ -8,6 +8,15 @@ use std::os::unix::net::UnixListener;
 use std::time::{Duration, Instant};
 
 use super::bridge;
+
+#[path = "child_frames.rs"]
+mod frames;
+use frames::frames_for;
+
+#[cfg(test)]
+use agent_desktop_core::CursorMotion;
+#[cfg(test)]
+use frames::motion_frames;
 
 #[path = "child_socket.rs"]
 mod socket;
@@ -28,6 +37,7 @@ struct OverlayState {
     dragging: bool,
     resting: bool,
     cues: super::cues::Cues,
+    opening_tooltip: Option<agent_desktop_core::cursor_overlay::CursorTooltip>,
 }
 
 pub(crate) fn entry_from_env() -> Option<Result<(), AdapterError>> {
@@ -71,7 +81,11 @@ fn run() -> Result<(), AdapterError> {
     let mut quiet_since = std::time::Instant::now();
     let mut checked_session = quiet_since;
     let build = super::lifecycle::BuildIdentity::current();
-    let idle_exit = super::lifecycle::idle_exit_for(initial.session_id());
+    let idle_exit = if std::env::var_os("AGENT_DESKTOP_ACTIVITY_EVENTS").is_some() {
+        Duration::MAX
+    } else {
+        super::lifecycle::idle_exit_for(initial.session_id())
+    };
     loop {
         if super::lifecycle::check_forced_exit(state.at.as_ref()) {
             return cleanup(socket);
@@ -184,7 +198,14 @@ fn handle(control: &CursorOverlayControl, state: &mut OverlayState) -> Result<bo
         .unwrap_or(sent)
         .clone()
         .named_for(control.agent_id());
-    let instruction = &named;
+    let instruction = if let Some(tooltip) = &state.opening_tooltip {
+        let mut tooltip = tooltip.clone();
+        tooltip.target_frame = named.target().copied();
+        named.with_tooltip(tooltip)
+    } else {
+        named
+    };
+    let instruction = &instruction;
     render(instruction, state)?;
     state.cues.drawn(instruction, Instant::now());
     apply_landing_memory(control, state, Some(instruction));
@@ -202,9 +223,14 @@ fn open(control: &CursorOverlayControl, state: &mut OverlayState) -> Result<bool
         Some(at) => at,
         None => bridge::initial_point()?,
     };
-    let note = super::session_flow::still(&start, label)?;
+    let mut note = super::session_flow::still(&start, label)?;
+    state.opening_tooltip = control.opening_tooltip().cloned();
+    if let Some(tooltip) = &state.opening_tooltip {
+        note = note.with_tooltip(tooltip.clone());
+    }
     let session = super::session_flow::is_session(control.session_id());
-    super::session_flow::open(&note, fresh, session)?;
+    let managed = std::env::var_os("AGENT_DESKTOP_ACTIVITY_EVENTS").is_some();
+    super::session_flow::open(&note, fresh, session && !managed)?;
     state.cues.opened();
     apply_landing_memory(control, state, Some(&note));
     Ok(true)
@@ -336,54 +362,6 @@ fn render(
         fade_in: false,
     };
     bridge::run(&frames, pace, &shown, &screen)
-}
-
-fn frames_for(
-    state: &OverlayState,
-    instruction: &CursorOverlayInstruction,
-    screen: &agent_desktop_core::Rect,
-    fps: u32,
-    reduce_motion: bool,
-) -> Vec<CursorPose> {
-    if reduce_motion {
-        vec![CursorPose::still(instruction.destination().clone())]
-    } else {
-        motion_frames(state, instruction, screen, fps)
-    }
-}
-
-fn motion_frames(
-    state: &OverlayState,
-    instruction: &CursorOverlayInstruction,
-    screen: &agent_desktop_core::Rect,
-    fps: u32,
-) -> Vec<CursorPose> {
-    let destination = instruction.destination();
-    if instruction.phase() == CursorPhase::Effect {
-        let mut frames = vec![CursorPose::still(destination.clone())];
-        if instruction.is_click() && state.style.ripple() {
-            frames.push(CursorPose {
-                point: destination.clone(),
-                ripple: 1.0,
-            });
-        }
-        return frames;
-    }
-    let start = state.at.clone().unwrap_or_else(|| Point {
-        x: (destination.x - 180.0).clamp(screen.x, screen.x + screen.width),
-        y: (destination.y + 108.0).clamp(screen.y, screen.y + screen.height),
-    });
-    let motion = CursorMotion::shaped(start, destination.clone(), &state.motion, state.moves)
-        .with_impact(instruction.is_click())
-        .with_ripple(state.style.ripple());
-    let frame_ms = 1_000.0 / f64::from(fps);
-    let frame_count = (motion.total_ms() as f64 / frame_ms).ceil() as u64;
-    (0..=frame_count)
-        .map(|frame| {
-            let elapsed = ((frame as f64 * frame_ms).round() as u64).min(motion.total_ms());
-            motion.pose(elapsed)
-        })
-        .collect()
 }
 
 #[cfg(test)]

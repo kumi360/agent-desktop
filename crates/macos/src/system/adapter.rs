@@ -258,6 +258,20 @@ impl SystemOps for MacOSAdapter {
         op: WindowOp,
         lease: &InteractionLease,
     ) -> Result<OperationReport, AdapterError> {
+        if agent_desktop_core::InteractionPolicy::headless_locked()
+            && matches!(
+                op,
+                WindowOp::Minimize | WindowOp::Maximize | WindowOp::Restore
+            )
+        {
+            let focused = self.focused_window(lease.deadline())?;
+            if focused.is_none_or(|window| window.id == win.id) {
+                return Err(AdapterError::new(
+                    agent_desktop_core::ErrorCode::PolicyDenied,
+                    "Headless computer use cannot switch away from the focused window.",
+                ));
+            }
+        }
         let readback = crate::system::window::window_report::window_readback(&op);
         let dispatched =
             crate::system::window::window_ops::execute(win, op.clone(), lease.deadline());

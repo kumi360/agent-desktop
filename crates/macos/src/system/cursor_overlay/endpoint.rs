@@ -73,15 +73,30 @@ pub(super) fn socket_directories() -> Result<Vec<PathBuf>, AdapterError> {
     })
 }
 
-/// The file-name prefix every current-protocol socket of `session_id` has,
-/// its per-agent sockets included.
-pub(super) fn session_prefix(session_id: &str) -> Result<String, AdapterError> {
-    let root = session::agent_desktop_dir()
-        .map_err(|error| AdapterError::new(ErrorCode::InvalidArgs, error.to_string()))?;
-    Ok(format!(
-        ".cursor-overlay-{:016x}",
-        endpoint_hash(&root, session_id, Some(PROTOCOL_VERSION))
-    ))
+pub(super) fn belongs_to_session(root: &Path, name: &str, session_id: &str) -> bool {
+    let Some(name) = name
+        .strip_prefix(".cursor-overlay-")
+        .and_then(|name| name.strip_suffix(".sock"))
+    else {
+        return false;
+    };
+    let current = format!(
+        "{:016x}",
+        endpoint_hash(root, session_id, Some(PROTOCOL_VERSION))
+    );
+    let legacy = format!("{:016x}", endpoint_hash(root, session_id, None));
+    name == legacy
+        || name == current
+        || name
+            .strip_prefix(&current)
+            .and_then(|suffix| suffix.strip_prefix('-'))
+            .is_some_and(|suffix| {
+                suffix.len() == 16 && suffix.bytes().all(|byte| byte.is_ascii_hexdigit())
+            })
+}
+
+pub(super) fn is_profile_local(root: &Path, socket: &Path) -> bool {
+    socket.parent() == Some(root) && root != private_fallback_root()
 }
 
 fn private_fallback_root() -> PathBuf {
@@ -267,134 +282,5 @@ fn endpoint_hash(root: &Path, session_id: &str, protocol: Option<&str>) -> u64 {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::os::unix::fs::PermissionsExt;
-
-    #[test]
-    fn long_state_root_uses_a_short_deterministic_socket_path() {
-        let root = Path::new("/private/tmp").join("deep".repeat(40));
-        let first = path_for_root(&root, "run-1", None);
-        let second = path_for_root(&root, "run-1", None);
-
-        assert_eq!(first, second);
-        assert_eq!(first.parent(), Some(private_fallback_root().as_path()));
-        assert!(first.as_os_str().as_bytes().len() < 100);
-    }
-
-    #[test]
-    fn private_directory_is_owner_matched_and_mode_restricted() {
-        let directory = std::env::temp_dir().join(format!(
-            "agent-desktop-endpoint-test-{}",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_dir(&directory);
-        std::fs::create_dir(&directory).expect("create test directory");
-        std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o755))
-            .expect("make test directory permissive");
-        assert!(ensure_private_directory(&directory).is_err());
-        std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o700))
-            .expect("protect test directory");
-
-        ensure_private_directory(&directory).expect("restrict test directory");
-        let metadata = std::fs::symlink_metadata(&directory).expect("read test directory");
-        assert!(metadata.file_type().is_dir());
-        assert_eq!(metadata.uid(), unsafe { libc::geteuid() });
-        assert_eq!(metadata.mode() & 0o777, 0o700);
-        std::fs::remove_dir(&directory).expect("remove test directory");
-    }
-
-    #[test]
-    fn protocol_generation_uses_a_distinct_socket() {
-        let root = Path::new("/private/tmp/state");
-
-        assert_ne!(
-            path_for_root(root, "run-1", None),
-            path_for_root(root, "run-1", Some("agent-a"))
-        );
-    }
-
-    #[test]
-    fn named_endpoints_are_distinct_and_session_prefixed() {
-        let root = Path::new("/private/tmp/state");
-        let first = path_for_root(root, "run-1", Some("agent-a"));
-        let second = path_for_root(root, "run-1", Some("agent-b"));
-        assert_ne!(first, second);
-        let session_prefix = format!(
-            ".cursor-overlay-{:016x}-",
-            endpoint_hash(root, "run-1", Some(PROTOCOL_VERSION))
-        );
-        for endpoint in [&first, &second] {
-            let name = endpoint.file_name().unwrap().to_string_lossy();
-            assert!(name.starts_with(&session_prefix), "{name}");
-        }
-    }
-
-    #[test]
-    fn v2_is_a_valid_agent_id_without_colliding_with_default() {
-        let root = Path::new("/private/tmp/state");
-        assert_ne!(
-            path_for_root(root, "run-1", None),
-            path_for_root(root, "run-1", Some("v2"))
-        );
-    }
-
-    fn bind_private_socket(path: &Path) -> std::os::unix::net::UnixListener {
-        let listener = std::os::unix::net::UnixListener::bind(path).expect("bind test socket");
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
-            .expect("protect test socket");
-        listener
-    }
-
-    #[test]
-    fn socket_validation_uses_the_shared_ownership_predicate() {
-        let directory = std::env::temp_dir().join(format!("ae-p{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&directory);
-        std::fs::create_dir(&directory).expect("create predicate directory");
-        let missing = directory.join("missing.sock");
-        let regular = directory.join("regular.sock");
-        std::fs::write(&regular, "probe").expect("write probe file");
-        let link = directory.join("link.sock");
-        std::os::unix::fs::symlink(&regular, &link).expect("link probe file");
-        let socket = directory.join("live.sock");
-        let listener = bind_private_socket(&socket);
-        assert!(!is_private_socket(&missing));
-        assert!(validate_socket_path(&missing).is_ok());
-        for path in [&regular, &link, &directory] {
-            assert!(!is_private_socket(path));
-            assert!(validate_socket_path(path).is_err());
-        }
-        assert!(is_private_socket(&socket));
-        assert!(validate_socket_path(&socket).is_ok());
-        drop(listener);
-        std::fs::remove_dir_all(&directory).expect("remove predicate directory");
-    }
-
-    #[test]
-    fn partial_listing_keeps_sockets_but_reports_unconfirmed_teardown() {
-        if unsafe { libc::geteuid() } == 0 {
-            return;
-        }
-        let directory = std::env::temp_dir().join(format!("ae-s{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&directory);
-        let listed = directory.join("l");
-        let blocked = directory.join("b");
-        std::fs::create_dir_all(&listed).expect("create listed directory");
-        std::fs::create_dir_all(&blocked).expect("create blocked directory");
-        let prefix = ".co-0123abcd-";
-        let socket = listed.join(format!("{prefix}0011223344556677.sock"));
-        let listener = bind_private_socket(&socket);
-        let decoy = listed.join(format!("{prefix}aabbccddeeff0011.sock"));
-        std::fs::write(&decoy, "probe").expect("write decoy file");
-        std::fs::set_permissions(&blocked, std::fs::Permissions::from_mode(0o000))
-            .expect("block directory listing");
-        let (paths, error) = collect_session_sockets(&[listed, blocked.clone()], prefix);
-        std::fs::set_permissions(&blocked, std::fs::Permissions::from_mode(0o700))
-            .expect("restore blocked directory");
-        assert!(!paths.contains(&decoy));
-        assert_eq!(paths, vec![socket]);
-        assert!(error.is_some());
-        drop(listener);
-        std::fs::remove_dir_all(&directory).expect("remove scan directory");
-    }
-}
+#[path = "endpoint_tests.rs"]
+mod tests;

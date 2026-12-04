@@ -103,7 +103,13 @@ pub(super) fn execute(
         let entry = super::result_entry::completed_entry(
             index,
             &commands[index].name,
-            crate::dispatch::dispatch(command, adapter, permission_report, &item_context),
+            crate::dispatch::dispatch_step(
+                command,
+                adapter,
+                permission_report,
+                &item_context,
+                Some(index),
+            ),
         );
         let failed = entry["ok"] != true;
         let (entry, oversized) = super::result_entry::bounded_completed_entry(
