@@ -4,10 +4,15 @@ static NSPanel *ADTooltipWindow;
 static NSDictionary *ADTooltipData;
 static CGPoint ADTooltipAnchor;
 static CGPoint ADTooltipOffset;
+static NSSize ADTooltipCardSize;
 static CFTimeInterval ADTooltipStoppedAt;
 static bool ADTooltipHovered;
 static bool ADTooltipCollapsed;
 static CFTimeInterval ADTooltipUpdated;
+
+static const CGFloat ADTooltipPadX = 48.0;
+static const CGFloat ADTooltipPadTop = 36.0;
+static const CGFloat ADTooltipPadBottom = 60.0;
 
 static NSColor *ADTooltipColor(unsigned rgb, CGFloat alpha) {
     return [NSColor colorWithSRGBRed:((rgb>>16)&255)/255.0 green:((rgb>>8)&255)/255.0 blue:(rgb&255)/255.0 alpha:alpha];
@@ -18,6 +23,7 @@ static NSColor *ADTooltipColor(unsigned rgb, CGFloat alpha) {
 @implementation ADTooltipPanel
 - (BOOL)canBecomeKeyWindow { return NO; }
 - (BOOL)canBecomeMainWindow { return NO; }
+- (NSRect)constrainFrameRect:(NSRect)frameRect toScreen:(NSScreen *)screen { (void)screen; return frameRect; }
 @end
 
 static BOOL ADReadSealCoord(const char **cursor, int *outVal) {
@@ -181,11 +187,131 @@ bool agent_desktop_cursor_seal_bitmap(
     }
 }
 
-static NSTextField *ADTooltipText(NSString *value, NSRect frame, CGFloat size, CGFloat weight, NSColor *color) {
+static NSImage *ADTooltipMaskImage(CGFloat radius) {
+    CGFloat edge = ceil(radius * 2.0) + 2.0;
+    NSInteger px = (NSInteger)(edge * 2.0);
+    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc]
+        initWithBitmapDataPlanes:NULL
+                      pixelsWide:px
+                      pixelsHigh:px
+                   bitsPerSample:8
+                 samplesPerPixel:4
+                        hasAlpha:YES
+                        isPlanar:NO
+                  colorSpaceName:NSCalibratedRGBColorSpace
+                     bytesPerRow:px * 4
+                    bitsPerPixel:32];
+    rep.size = NSMakeSize(edge, edge);
+    NSGraphicsContext *gc = [NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
+    [NSGraphicsContext saveGraphicsState];
+    [NSGraphicsContext setCurrentContext:gc];
+    [NSColor.blackColor setFill];
+    [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(0.0, 0.0, edge, edge)
+                                     xRadius:radius
+                                     yRadius:radius] fill];
+    [NSGraphicsContext restoreGraphicsState];
+    NSImage *mask = [[NSImage alloc] initWithSize:NSMakeSize(edge, edge)];
+    [mask addRepresentation:rep];
+    mask.capInsets = NSEdgeInsetsMake(radius, radius, radius, radius);
+    mask.resizingMode = NSImageResizingModeStretch;
+    return mask;
+}
+
+static void ADTooltipDrawShadow(CGContextRef ctx, CGRect cardRect, CGFloat radius, CGFloat shadowScale) {
+    CGFloat s = shadowScale > 0.0 ? shadowScale : 1.0;
+    CGPathRef path = CGPathCreateWithRoundedRect(cardRect, radius, radius, NULL);
+    CGContextSaveGState(ctx);
+    CGContextSetShadowWithColor(
+        ctx,
+        CGSizeMake(0.0, -12.0 * s),
+        32.0 * s,
+        ADTooltipColor(0x000000, 102.0 / 255.0).CGColor
+    );
+    CGContextSetFillColorWithColor(ctx, ADTooltipColor(0x1E1813, 1.0).CGColor);
+    CGContextAddPath(ctx, path);
+    CGContextFillPath(ctx);
+    CGContextRestoreGState(ctx);
+
+    CGContextSaveGState(ctx);
+    CGContextAddPath(ctx, path);
+    CGContextClip(ctx);
+    CGContextSetBlendMode(ctx, kCGBlendModeClear);
+    CGContextFillRect(ctx, cardRect);
+    CGContextRestoreGState(ctx);
+    CGPathRelease(path);
+}
+
+static void ADTooltipDrawCardSurface(CGContextRef ctx, CGRect bounds, CGFloat radius) {
+    CGPathRef path = CGPathCreateWithRoundedRect(bounds, radius, radius, NULL);
+    CGContextSaveGState(ctx);
+    CGContextAddPath(ctx, path);
+    CGContextClip(ctx);
+    CGContextSetFillColorWithColor(ctx, ADTooltipColor(0x1E1813, 204.0 / 255.0).CGColor);
+    CGContextFillRect(ctx, bounds);
+    CGContextRestoreGState(ctx);
+    CGPathRelease(path);
+}
+
+static void ADTooltipDrawCardEdge(CGContextRef ctx, CGRect bounds, CGFloat radius, CGFloat backingScale) {
+    CGFloat scale = backingScale >= 1.0 ? backingScale : 1.0;
+    CGFloat inset = 0.5 / scale;
+    CGRect strokeRect = CGRectInset(bounds, inset, inset);
+    CGFloat r = MAX(0.0, radius - inset);
+    CGPathRef path = CGPathCreateWithRoundedRect(strokeRect, r, r, NULL);
+    CGContextSaveGState(ctx);
+    CGContextSetStrokeColorWithColor(ctx, ADTooltipColor(0xFFF4E1, 56.0 / 255.0).CGColor);
+    CGContextSetLineWidth(ctx, 0.5);
+    CGContextAddPath(ctx, path);
+    CGContextStrokePath(ctx);
+    CGContextRestoreGState(ctx);
+    CGPathRelease(path);
+}
+
+@interface ADTooltipShadowView : NSView
+@property (nonatomic) NSRect cardRect;
+@property (nonatomic) CGFloat cornerRadius;
+@end
+@implementation ADTooltipShadowView
+- (NSView *)hitTest:(NSPoint)point { (void)point; return nil; }
+- (void)drawRect:(NSRect)dirtyRect {
+    (void)dirtyRect;
+    CGContextRef ctx = NSGraphicsContext.currentContext.CGContext;
+    if (!ctx) return;
+    ADTooltipDrawShadow(ctx, self.cardRect, self.cornerRadius, 1.0);
+}
+@end
+
+@interface ADTooltipCardView : NSView
+@property (nonatomic) CGFloat cornerRadius;
+@end
+@implementation ADTooltipCardView
+- (void)drawRect:(NSRect)dirtyRect {
+    (void)dirtyRect;
+    CGContextRef ctx = NSGraphicsContext.currentContext.CGContext;
+    if (!ctx) return;
+    ADTooltipDrawCardSurface(ctx, self.bounds, self.cornerRadius);
+}
+@end
+
+@interface ADTooltipEdgeView : NSView
+@property (nonatomic) CGFloat cornerRadius;
+@end
+@implementation ADTooltipEdgeView
+- (NSView *)hitTest:(NSPoint)point { (void)point; return nil; }
+- (void)drawRect:(NSRect)dirtyRect {
+    (void)dirtyRect;
+    CGContextRef ctx = NSGraphicsContext.currentContext.CGContext;
+    if (!ctx) return;
+    CGFloat scale = self.window ? self.window.backingScaleFactor : 2.0;
+    ADTooltipDrawCardEdge(ctx, self.bounds, self.cornerRadius, scale);
+}
+@end
+
+static NSTextField *ADTooltipText(NSView *parent, NSString *value, NSRect frame, CGFloat size, CGFloat weight, NSColor *color) {
     NSTextField *text=[NSTextField labelWithString:value?:@""];
     text.frame=frame; text.font=[NSFont systemFontOfSize:size weight:weight]; text.textColor=color;
     text.maximumNumberOfLines=1; text.lineBreakMode=NSLineBreakByClipping;
-    [ADTooltipWindow.contentView addSubview:text];
+    [parent addSubview:text];
     return text;
 }
 
@@ -198,14 +324,19 @@ double agent_desktop_cursor_tooltip_capsule_width(const char *name) {
 }
 
 static NSString *ADTooltipFit(NSString *text, CGFloat width, CGFloat size) {
-    if (![text isKindOfClass:NSString.class]) return @"";
+    if (![text isKindOfClass:NSString.class] || text.length == 0) return @"";
     NSDictionary *attrs=@{NSFontAttributeName:[NSFont systemFontOfSize:size]};
     if ([text sizeWithAttributes:attrs].width<=width) return text;
     NSMutableArray *words=[[text componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] mutableCopy];
-    while (words.count) {
+    while (words.count > 1) {
         [words removeLastObject];
         NSString *candidate=[[words componentsJoinedByString:@" "] stringByAppendingString:@"…"];
         if ([candidate sizeWithAttributes:attrs].width<=width) return candidate;
+    }
+    NSString *first = words.firstObject ?: text;
+    for (NSUInteger len = first.length; len > 1; len--) {
+        NSString *candidate = [[first substringToIndex:len - 1] stringByAppendingString:@"…"];
+        if ([candidate sizeWithAttributes:attrs].width <= width) return candidate;
     }
     return @"…";
 }
@@ -236,17 +367,35 @@ static NSRect ADTooltipStopFrame(NSRect bounds) {
     return NSMakeRect(NSWidth(bounds)-62,NSHeight(bounds)-32,52,24);
 }
 
+static NSRect ADTooltipCardScreenFrame(void) {
+    if (!ADTooltipWindow) return NSZeroRect;
+    NSRect wf = ADTooltipWindow.frame;
+    return NSMakeRect(wf.origin.x + ADTooltipPadX, wf.origin.y + ADTooltipPadBottom,
+                      ADTooltipCardSize.width, ADTooltipCardSize.height);
+}
+
 static void ADTooltipLayout(void) {
-    NSView *view=ADTooltipWindow.contentView;
-    for (NSView *child in view.subviews.copy) [child removeFromSuperview];
-    CGFloat w=view.bounds.size.width,h=view.bounds.size.height;
-    NSVisualEffectView *glass=[[NSVisualEffectView alloc] initWithFrame:view.bounds];
+    NSView *root=ADTooltipWindow.contentView;
+    for (NSView *child in root.subviews.copy) [child removeFromSuperview];
+    CGFloat w=ADTooltipCardSize.width,h=ADTooltipCardSize.height;
+    CGFloat radius=ADTooltipCollapsed?14:12;
+    NSRect cardRect=NSMakeRect(ADTooltipPadX,ADTooltipPadBottom,w,h);
+
+    ADTooltipShadowView *shadowView=[[ADTooltipShadowView alloc] initWithFrame:root.bounds];
+    shadowView.cardRect=cardRect; shadowView.cornerRadius=radius;
+    [root addSubview:shadowView];
+
+    NSVisualEffectView *glass=[[NSVisualEffectView alloc] initWithFrame:cardRect];
     glass.material=NSVisualEffectMaterialHUDWindow; glass.blendingMode=NSVisualEffectBlendingModeBehindWindow; glass.state=NSVisualEffectStateActive;
-    glass.wantsLayer=YES; glass.layer.cornerRadius=ADTooltipCollapsed?14:12; glass.layer.masksToBounds=YES;
-    [view addSubview:glass];
-    view.layer.backgroundColor=ADTooltipColor(0x1E1813,.8).CGColor;
-    view.layer.cornerRadius=ADTooltipCollapsed?14:12; view.layer.borderColor=ADTooltipColor(0xFFF4E1,56.0/255).CGColor; view.layer.borderWidth=.5;
-    view.layer.shadowColor=NSColor.blackColor.CGColor; view.layer.shadowOpacity=.4; view.layer.shadowRadius=32; view.layer.shadowOffset=CGSizeMake(0,-12);
+    glass.appearance=[NSAppearance appearanceNamed:NSAppearanceNameVibrantDark];
+    glass.maskImage=ADTooltipMaskImage(radius);
+    [root addSubview:glass];
+
+    ADTooltipCardView *card=[[ADTooltipCardView alloc] initWithFrame:cardRect];
+    card.cornerRadius=radius; card.wantsLayer=YES;
+    card.layer.cornerRadius=radius; card.layer.masksToBounds=YES;
+    [root addSubview:card];
+
     NSString *name=ADTooltipData[@"name"]?:@"Agent";
     NSString *state=ADTooltipData[@"state"]?:@"starting";
     CGFloat sealSize=ADTooltipCollapsed?18:20;
@@ -267,36 +416,93 @@ static void ADTooltipLayout(void) {
         seal.layer.position=CGPointMake(NSMidX(seal.frame),NSMidY(seal.frame));
         seal.layer.transform=CATransform3DMakeRotation(-4*M_PI/180,0,0,1);
     }
-    [view addSubview:seal];
-    ADTooltipText(name,NSMakeRect(ADTooltipCollapsed?32:38,h-(ADTooltipCollapsed?23:30),ADTooltipCollapsed?w-44:w-116,ADTooltipCollapsed?18:20),ADTooltipCollapsed?13:15,NSFontWeightBold,ADTooltipColor(0xF6EFE2,242.0/255));
-    if (ADTooltipCollapsed) return;
-    BOOL terminal=[@[@"done",@"failed",@"stopped"] containsObject:state];
-    if (ADTooltipHovered && !terminal) {
-        NSButton *stop=[NSButton buttonWithTitle:@"Stop" target:ADTooltipStop action:@selector(stop:)];
-        stop.frame=ADTooltipStopFrame(view.bounds); stop.bordered=NO;
-        stop.font=[NSFont systemFontOfSize:12 weight:NSFontWeightSemibold]; stop.contentTintColor=ADTooltipColor(0xF6EFE2,1);
-        stop.wantsLayer=YES; stop.layer.backgroundColor=ADTooltipColor(0xF6EFE2,20.0/255).CGColor;
-        stop.layer.borderColor=ADTooltipColor(0xF6EFE2,15.0/255).CGColor; stop.layer.borderWidth=.5; stop.layer.cornerRadius=12;
-        [view addSubview:stop];
-    } else {
-        NSNumber *step=ADTooltipData[@"step"],*total=ADTooltipData[@"step_total"];
-        if ([step isKindOfClass:NSNumber.class] && [total isKindOfClass:NSNumber.class] && total.intValue>0) {
-            NSTextField *counter=ADTooltipText([NSString stringWithFormat:@"%@ of %@",step,total],NSMakeRect(w-68,h-27,58,14),11,NSFontWeightRegular,ADTooltipColor(0xF6EFE2,158.0/255));
-            counter.font=[NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightRegular]; counter.alignment=NSTextAlignmentRight;
+    [card addSubview:seal];
+    ADTooltipText(card,name,NSMakeRect(ADTooltipCollapsed?32:38,h-(ADTooltipCollapsed?23:30),ADTooltipCollapsed?w-44:w-116,ADTooltipCollapsed?18:20),ADTooltipCollapsed?13:15,NSFontWeightBold,ADTooltipColor(0xF6EFE2,242.0/255));
+    if (!ADTooltipCollapsed) {
+        BOOL terminal=[@[@"done",@"failed",@"stopped"] containsObject:state];
+        if (ADTooltipHovered && !terminal) {
+            NSButton *stop=[NSButton buttonWithTitle:@"Stop" target:ADTooltipStop action:@selector(stop:)];
+            stop.frame=ADTooltipStopFrame(card.bounds); stop.bordered=NO;
+            stop.font=[NSFont systemFontOfSize:12 weight:NSFontWeightSemibold]; stop.contentTintColor=ADTooltipColor(0xF6EFE2,1);
+            stop.wantsLayer=YES; stop.layer.backgroundColor=ADTooltipColor(0xF6EFE2,20.0/255).CGColor;
+            stop.layer.borderColor=ADTooltipColor(0xF6EFE2,15.0/255).CGColor; stop.layer.borderWidth=.5; stop.layer.cornerRadius=12;
+            [card addSubview:stop];
+        } else {
+            NSNumber *step=ADTooltipData[@"step"],*total=ADTooltipData[@"step_total"];
+            if ([step isKindOfClass:NSNumber.class] && [total isKindOfClass:NSNumber.class] && total.intValue>0) {
+                NSTextField *counter=ADTooltipText(card,[NSString stringWithFormat:@"%@ of %@",step,total],NSMakeRect(w-68,h-27,58,14),11,NSFontWeightRegular,ADTooltipColor(0xF6EFE2,158.0/255));
+                counter.font=[NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightRegular]; counter.alignment=NSTextAlignmentRight;
+            }
+        }
+        NSColor *actionColor=[state isEqual:@"failed"]?ADTooltipColor(0xFF7A61,1):ADTooltipColor(0xF6EFE2,[state isEqual:@"waiting_permission"]?242.0/255:219.0/255);
+        ADTooltipText(card,ADTooltipFit(ADTooltipData[@"action"],w-48,13),NSMakeRect(38,h-53,w-48,18),13,NSFontWeightRegular,actionColor);
+        CGFloat y=h-70;
+        NSString *detail=ADTooltipData[@"detail"];
+        if ([detail isKindOfClass:NSString.class] && detail.length) {
+            ADTooltipText(card,ADTooltipFit(detail,w-48,12),NSMakeRect(38,y,w-48,16),12,NSFontWeightRegular,ADTooltipColor(0xF6EFE2,158.0/255)); y-=18;
+        }
+        NSString *cardTitle=ADTooltipData[@"card_title"];
+        if ([cardTitle isKindOfClass:NSString.class] && cardTitle.length) {
+            if (![detail isKindOfClass:NSString.class] || !detail.length) y-=1;
+            ADTooltipText(card,@"▤",NSMakeRect(38,y,11,14),11,NSFontWeightRegular,ADTooltipColor(0xF6EFE2,.4));
+            ADTooltipText(card,ADTooltipFit(cardTitle,w-64,11),NSMakeRect(54,y,w-64,14),11,NSFontWeightRegular,ADTooltipColor(0xF6EFE2,158.0/255));
         }
     }
-    NSColor *actionColor=[state isEqual:@"failed"]?ADTooltipColor(0xFF7A61,1):ADTooltipColor(0xF6EFE2,[state isEqual:@"waiting_permission"]?242.0/255:219.0/255);
-    ADTooltipText(ADTooltipFit(ADTooltipData[@"action"],w-48,13),NSMakeRect(38,h-53,w-48,18),13,NSFontWeightRegular,actionColor);
-    CGFloat y=h-70;
-    NSString *detail=ADTooltipData[@"detail"];
-    if ([detail isKindOfClass:NSString.class] && detail.length) {
-        ADTooltipText(ADTooltipFit(detail,w-48,12),NSMakeRect(38,y,w-48,16),12,NSFontWeightRegular,ADTooltipColor(0xF6EFE2,158.0/255)); y-=18;
-    }
-    NSString *card=ADTooltipData[@"card_title"];
-    if ([card isKindOfClass:NSString.class] && card.length) {
-        if (![detail isKindOfClass:NSString.class] || !detail.length) y-=1;
-        ADTooltipText(@"▤",NSMakeRect(38,y,11,14),11,NSFontWeightRegular,ADTooltipColor(0xF6EFE2,.4));
-        ADTooltipText(ADTooltipFit(card,w-64,11),NSMakeRect(54,y,w-64,14),11,NSFontWeightRegular,ADTooltipColor(0xF6EFE2,158.0/255));
+    ADTooltipEdgeView *edgeView=[[ADTooltipEdgeView alloc] initWithFrame:card.bounds];
+    edgeView.cornerRadius=radius;
+    [card addSubview:edgeView];
+}
+
+bool agent_desktop_tooltip_card_bitmap(
+    uint32_t bg_rgb,
+    uint32_t blur_rgb,
+    double card_w,
+    double card_h,
+    double radius,
+    uint8_t *pixels,
+    size_t width,
+    size_t height,
+    double scale
+) {
+    @autoreleasepool {
+        if (!pixels || width == 0 || height == 0 || card_w <= 0.0 || card_h <= 0.0 || scale <= 0.0) {
+            return false;
+        }
+        CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+        CGContextRef ctx = CGBitmapContextCreate(
+            pixels, width, height, 8, width * 4, space,
+            kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big
+        );
+        CGColorSpaceRelease(space);
+        if (!ctx) return false;
+        CGContextSetFillColorWithColor(ctx, ADTooltipColor(bg_rgb, 1.0).CGColor);
+        CGContextFillRect(ctx, CGRectMake(0.0, 0.0, (CGFloat)width, (CGFloat)height));
+        CGContextScaleCTM(ctx, (CGFloat)scale, (CGFloat)scale);
+        CGRect cardRect = CGRectMake(ADTooltipPadX, ADTooltipPadBottom, (CGFloat)card_w, (CGFloat)card_h);
+
+        // Draw shadow in an isolated transparency layer so interior clear does not erase bg_rgb
+        CGContextBeginTransparencyLayer(ctx, NULL);
+        ADTooltipDrawShadow(ctx, cardRect, (CGFloat)radius, (CGFloat)scale);
+        CGContextEndTransparencyLayer(ctx);
+
+        // Simulated behind-window HUD blur inside cardRect, then #1E1813CC scrim above it, then 0.5 pt inset edge
+        CGPathRef cardPath = CGPathCreateWithRoundedRect(cardRect, (CGFloat)radius, (CGFloat)radius, NULL);
+        CGContextSaveGState(ctx);
+        CGContextAddPath(ctx, cardPath);
+        CGContextClip(ctx);
+        CGContextSetFillColorWithColor(ctx, ADTooltipColor(blur_rgb, 1.0).CGColor);
+        CGContextFillRect(ctx, cardRect);
+        CGContextRestoreGState(ctx);
+        CGPathRelease(cardPath);
+
+        CGContextSaveGState(ctx);
+        CGContextTranslateCTM(ctx, cardRect.origin.x, cardRect.origin.y);
+        CGRect localBounds = CGRectMake(0.0, 0.0, (CGFloat)card_w, (CGFloat)card_h);
+        ADTooltipDrawCardSurface(ctx, localBounds, (CGFloat)radius);
+        ADTooltipDrawCardEdge(ctx, localBounds, (CGFloat)radius, (CGFloat)scale);
+        CGContextRestoreGState(ctx);
+        CGContextRelease(ctx);
+        return true;
     }
 }
 
@@ -309,17 +515,23 @@ void agent_desktop_cursor_tooltip(const char *json, const double *rect, double x
         if (ADTooltipStoppedAt>0 && ![decoded[@"state"] isEqual:@"stopped"]) return;
         ADTooltipData=decoded; ADTooltipUpdated=CACurrentMediaTime(); ADTooltipCollapsed=[decoded[@"collapsed"] boolValue];
         double mainHeight=CGDisplayBounds(CGMainDisplayID()).size.height;
-        NSRect frame=NSMakeRect(rect[0],mainHeight-rect[1]-rect[3],rect[2],rect[3]);
+        NSRect cardFrame=NSMakeRect(rect[0],mainHeight-rect[1]-rect[3],rect[2],rect[3]);
+        NSRect winFrame=NSMakeRect(cardFrame.origin.x-ADTooltipPadX,cardFrame.origin.y-ADTooltipPadBottom,
+                                   cardFrame.size.width+ADTooltipPadX*2.0,
+                                   cardFrame.size.height+ADTooltipPadTop+ADTooltipPadBottom);
         if (!ADTooltipWindow) {
-            ADTooltipWindow=[[ADTooltipPanel alloc] initWithContentRect:frame styleMask:NSWindowStyleMaskBorderless|NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
+            ADTooltipWindow=[[ADTooltipPanel alloc] initWithContentRect:winFrame styleMask:NSWindowStyleMaskBorderless|NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
             ADTooltipWindow.opaque=NO; ADTooltipWindow.backgroundColor=NSColor.clearColor; ADTooltipWindow.hasShadow=NO;
             ADTooltipWindow.hidesOnDeactivate=NO; ADTooltipWindow.releasedWhenClosed=NO;
+            ADTooltipWindow.appearance=[NSAppearance appearanceNamed:NSAppearanceNameVibrantDark];
             ADTooltipWindow.level=NSPopUpMenuWindowLevel+2;
             ADTooltipWindow.collectionBehavior=NSWindowCollectionBehaviorCanJoinAllSpaces|NSWindowCollectionBehaviorFullScreenAuxiliary|NSWindowCollectionBehaviorStationary;
             ADTooltipWindow.contentView.wantsLayer=YES; ADTooltipStop=[ADTooltipStopTarget new];
         }
-        BOOL flipped=ADTooltipWindow.isVisible && ((frame.origin.x-x)*(ADTooltipWindow.frame.origin.x-ADTooltipAnchor.x)<0);
-        [ADTooltipWindow setFrame:frame display:NO];
+        NSRect prevCard=ADTooltipCardScreenFrame();
+        BOOL flipped=ADTooltipWindow.isVisible && ((cardFrame.origin.x-x)*(prevCard.origin.x-ADTooltipAnchor.x)<0);
+        ADTooltipCardSize=cardFrame.size;
+        [ADTooltipWindow setFrame:winFrame display:NO];
         ADTooltipAnchor=CGPointMake(x,y); ADTooltipOffset=CGPointMake(rect[0]-x,rect[1]-y);
         ADTooltipLayout(); ADTooltipWindow.alphaValue=1;
         if (flipped && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
@@ -333,16 +545,19 @@ void agent_desktop_cursor_tooltip(const char *json, const double *rect, double x
 void ADTooltipFollow(double x,double y) {
     if (!ADTooltipWindow || ADTooltipStoppedAt>0) return;
     double mainHeight=CGDisplayBounds(CGMainDisplayID()).size.height;
-    [ADTooltipWindow setFrameOrigin:NSMakePoint(x+ADTooltipOffset.x,mainHeight-y-ADTooltipOffset.y-ADTooltipWindow.frame.size.height)];
+    CGFloat cardX=x+ADTooltipOffset.x;
+    CGFloat cardY=mainHeight-y-ADTooltipOffset.y-ADTooltipCardSize.height;
+    [ADTooltipWindow setFrameOrigin:NSMakePoint(cardX-ADTooltipPadX,cardY-ADTooltipPadBottom)];
 }
 
 void ADTooltipTick(void) {
     if (!ADTooltipWindow) return;
-    BOOL hover=NSPointInRect(NSEvent.mouseLocation,ADTooltipWindow.frame);
+    NSRect cardScreen=ADTooltipCardScreenFrame();
+    BOOL hover=NSPointInRect(NSEvent.mouseLocation,cardScreen);
     if (hover!=ADTooltipHovered) { ADTooltipHovered=hover; ADTooltipLayout(); }
-    NSPoint local=NSMakePoint(NSEvent.mouseLocation.x-ADTooltipWindow.frame.origin.x,NSEvent.mouseLocation.y-ADTooltipWindow.frame.origin.y);
+    NSPoint local=NSMakePoint(NSEvent.mouseLocation.x-cardScreen.origin.x,NSEvent.mouseLocation.y-cardScreen.origin.y);
     BOOL canStop=!ADTooltipCollapsed && ![@[@"done",@"failed",@"stopped"] containsObject:ADTooltipData[@"state"]];
-    BOOL inStop=NSPointInRect(local,ADTooltipStopFrame(ADTooltipWindow.contentView.bounds));
+    BOOL inStop=NSPointInRect(local,ADTooltipStopFrame(NSMakeRect(0,0,ADTooltipCardSize.width,ADTooltipCardSize.height)));
     ADTooltipWindow.ignoresMouseEvents=!(canStop && hover && inStop);
     if (ADTooltipStoppedAt>0) {
         double age=CACurrentMediaTime()-ADTooltipStoppedAt;

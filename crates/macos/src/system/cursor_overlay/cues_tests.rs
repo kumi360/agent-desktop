@@ -58,3 +58,31 @@ fn after_the_opening_note_the_spinner_follows_quickly() {
     cues.opened();
     assert!(cues.think_due(Duration::from_millis(CURSOR_THINK_DELAY_MS)));
 }
+
+#[test]
+fn the_effect_preserves_structured_tooltip_across_named_travel() {
+    use agent_desktop_core::cursor_overlay::{CursorTooltip, CursorTooltipState};
+    let mut cues = Cues::default();
+    let tip = CursorTooltip::for_action(
+        "agent-c8a0a37c-7ebb-4c82-97f8-8d18583ccfb8",
+        CursorTooltipState::Clicking,
+        "TooltipStage",
+        Some("Save"),
+        None,
+        false,
+    );
+    let travel = instruction(Some("Clicking Save"))
+        .with_tooltip(tip)
+        .named_for(Some("agent-c8a0a37c-7ebb-4c82-97f8-8d18583ccfb8"));
+    cues.drawn(&travel, Instant::now());
+
+    let effect = instruction(None).with_phase(CursorPhase::Effect);
+    let carried = cues
+        .carry(&effect)
+        .expect("effect must carry structured tooltip");
+    let carried_tip = carried
+        .tooltip()
+        .expect("structured tooltip must survive Effect phase");
+    assert_eq!(carried_tip.action, "Clicking Save in TooltipStage");
+    assert_eq!(carried_tip.state, CursorTooltipState::Clicking);
+}

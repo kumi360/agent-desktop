@@ -17,6 +17,7 @@ static AgentDesktopCursorStyle ADCurrentStyle = {
 
 static __strong NSWindow *ADHighlightWindow = nil;
 static __strong CALayer *ADHighlightBorder = nil;
+static __strong NSView *ADHighlightCodexView = nil;
 static __strong NSWindow *ADTrailWindow = nil;
 static __strong CAShapeLayer *ADTrailLayer = nil;
 static CGMutablePathRef ADTrailPath = NULL;
@@ -223,6 +224,99 @@ static CAKeyframeAnimation *ADHold(NSString *path,
 
 static NSRect ADHighlightShown = {{0.0, 0.0}, {0.0, 0.0}};
 
+static CGColorRef ADHighlightSRGB(unsigned rgb, CGFloat alpha) {
+    return [NSColor colorWithSRGBRed:((rgb >> 16) & 255) / 255.0
+                               green:((rgb >> 8) & 255) / 255.0
+                                blue:(rgb & 255) / 255.0
+                               alpha:alpha]
+        .CGColor;
+}
+
+static CGFloat ADClickOutlineRadius(CGRect rect) {
+    CGFloat halfMin = MIN(rect.size.width, rect.size.height) * 0.5;
+    return MIN(8.0, MAX(2.0, halfMin));
+}
+
+// Paper cursor-spec.md (board 51): click outline directly on the element's own
+// frame: 1.5 pt #FFB547 stroke, #FFB547 wash at 12%, glow #FFAA3C 35% blur 12,
+// contact shadow #000000 45% offset 0/0.5 blur 1, corner radius following element.
+static void ADDrawClickOutline(CGContextRef ctx, CGRect rect, CGFloat radius, CGFloat shadowScale) {
+    CGFloat s = shadowScale > 0.0 ? shadowScale : 1.0;
+    CGPathRef path = CGPathCreateWithRoundedRect(rect, radius, radius, NULL);
+
+    // Pass 1: #FFB547 12% wash + #FFB547 1.5 pt stroke with #FFAA3C 35% blur 12 glow
+    CGContextSaveGState(ctx);
+    CGContextSetShadowWithColor(ctx, CGSizeZero, 12.0 * s, ADHighlightSRGB(0xFFAA3C, 0.35));
+    CGContextSetFillColorWithColor(ctx, ADHighlightSRGB(0xFFB547, 0.12));
+    CGContextAddPath(ctx, path);
+    CGContextFillPath(ctx);
+    CGContextSetStrokeColorWithColor(ctx, ADHighlightSRGB(0xFFB547, 1.0));
+    CGContextSetLineWidth(ctx, 1.5);
+    CGContextAddPath(ctx, path);
+    CGContextStrokePath(ctx);
+    CGContextRestoreGState(ctx);
+
+    // Pass 2: crisp 1.5 pt #FFB547 stroke with #000000 45% offset 0/0.5 blur 1 contact shadow
+    CGContextSaveGState(ctx);
+    CGContextSetShadowWithColor(ctx, CGSizeMake(0.0, -0.5 * s), 1.0 * s, ADHighlightSRGB(0x000000, 0.45));
+    CGContextSetStrokeColorWithColor(ctx, ADHighlightSRGB(0xFFB547, 1.0));
+    CGContextSetLineWidth(ctx, 1.5);
+    CGContextAddPath(ctx, path);
+    CGContextStrokePath(ctx);
+    CGContextRestoreGState(ctx);
+
+    CGPathRelease(path);
+}
+
+@interface ADClickOutlineView : NSView
+@property (nonatomic) NSRect outlineRect;
+@end
+
+@implementation ADClickOutlineView
+- (void)drawRect:(NSRect)dirtyRect {
+    (void)dirtyRect;
+    CGContextRef ctx = NSGraphicsContext.currentContext.CGContext;
+    if (!ctx) return;
+    CGFloat radius = ADClickOutlineRadius(self.outlineRect);
+    ADDrawClickOutline(ctx, self.outlineRect, radius, 1.0);
+}
+@end
+
+bool agent_desktop_click_outline_bitmap(
+    double el_w,
+    double el_h,
+    uint32_t bg_rgb,
+    uint8_t *pixels,
+    size_t width,
+    size_t height,
+    double scale
+) {
+    @autoreleasepool {
+        if (!pixels || width == 0 || height == 0 || el_w <= 0.0 || el_h <= 0.0 || scale <= 0.0) {
+            return false;
+        }
+        CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+        CGContextRef ctx = CGBitmapContextCreate(
+            pixels, width, height, 8, width * 4, space,
+            kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big
+        );
+        CGColorSpaceRelease(space);
+        if (!ctx) return false;
+        // Fill backdrop in device space
+        CGContextSetFillColorWithColor(ctx, ADHighlightSRGB(bg_rgb, 1.0));
+        CGContextFillRect(ctx, CGRectMake(0.0, 0.0, (CGFloat)width, (CGFloat)height));
+        // Switch to points (bottom-up Cocoa coords so -0.5 shadow goes downward in image)
+        CGContextScaleCTM(ctx, (CGFloat)scale, (CGFloat)scale);
+        CGFloat ptW = (CGFloat)width / (CGFloat)scale;
+        CGFloat ptH = (CGFloat)height / (CGFloat)scale;
+        CGRect rect = CGRectMake((ptW - (CGFloat)el_w) * 0.5, (ptH - (CGFloat)el_h) * 0.5,
+                                 (CGFloat)el_w, (CGFloat)el_h);
+        ADDrawClickOutline(ctx, rect, ADClickOutlineRadius(rect), (CGFloat)scale);
+        CGContextRelease(ctx);
+        return true;
+    }
+}
+
 void ADHighlightShow(NSRect frame, double seconds) {
     ADHighlightShown = frame;
     if (ADHighlightWindow == nil) {
@@ -235,6 +329,40 @@ void ADHighlightShow(NSRect frame, double seconds) {
         ADFreezeLayer(ADHighlightBorder);
         [ADHighlightWindow.contentView.layer addSublayer:ADHighlightBorder];
     }
+    NSRect winFrame = NSInsetRect(frame, -ADHighlightBleed, -ADHighlightBleed);
+    [ADHighlightWindow setFrame:winFrame display:NO];
+    if (ADCodexActive()) {
+        ADHighlightBorder.hidden = YES;
+        [ADHighlightBorder removeAllAnimations];
+        if (ADHighlightCodexView == nil) {
+            ADClickOutlineView *outline =
+                [[ADClickOutlineView alloc] initWithFrame:ADHighlightWindow.contentView.bounds];
+            outline.wantsLayer = YES;
+            ADFreezeLayer(outline.layer);
+            [ADHighlightWindow.contentView addSubview:outline];
+            ADHighlightCodexView = outline;
+        }
+        ADClickOutlineView *outline = (ADClickOutlineView *)ADHighlightCodexView;
+        outline.frame = ADHighlightWindow.contentView.bounds;
+        outline.outlineRect = NSMakeRect(ADHighlightBleed, ADHighlightBleed,
+                                         frame.size.width, frame.size.height);
+        outline.hidden = NO;
+        [outline setNeedsDisplay:YES];
+        [outline.layer removeAllAnimations];
+        outline.layer.opacity = 1.0;
+        [outline.layer addAnimation:ADHold(@"opacity",
+                                           @[ @1.0, @1.0, @0.0 ],
+                                           @[ @0.0, @0.70, @1.0 ],
+                                           seconds)
+                             forKey:@"agent-highlight-fade"];
+        [ADHighlightWindow orderFrontRegardless];
+        return;
+    }
+    if (ADHighlightCodexView != nil) {
+        ADHighlightCodexView.hidden = YES;
+        [ADHighlightCodexView.layer removeAllAnimations];
+    }
+    ADHighlightBorder.hidden = NO;
     // A whole window gets a whisper of tint and a barely-there settle; the
     // strong fill and pop are for small controls that need finding.
     bool broad = frame.size.width * frame.size.height > 200.0 * 200.0;
@@ -244,8 +372,6 @@ void ADHighlightShow(NSRect frame, double seconds) {
     ADHighlightBorder.shadowOpacity = 0.35;
     ADHighlightBorder.shadowRadius = 12.0;
     ADHighlightBorder.shadowOffset = CGSizeZero;
-    [ADHighlightWindow setFrame:NSInsetRect(frame, -ADHighlightBleed, -ADHighlightBleed)
-                        display:NO];
     ADHighlightBorder.frame =
         CGRectMake(ADHighlightBleed, ADHighlightBleed, frame.size.width, frame.size.height);
     [ADHighlightBorder removeAllAnimations];
@@ -300,9 +426,11 @@ bool ADHighlightShowing(NSRect frame) {
 void ADHighlightStop(void) {
     ADHighlightShown = NSZeroRect;
     [ADHighlightBorder removeAllAnimations];
+    [ADHighlightCodexView.layer removeAllAnimations];
     [ADHighlightWindow orderOut:nil];
     ADHighlightWindow = nil;
     ADHighlightBorder = nil;
+    ADHighlightCodexView = nil;
 }
 
 static void ADTrailBeginInFrame(NSPoint point, NSRect desktop) {

@@ -126,12 +126,23 @@ fn approved_native_cursor_and_tooltip_measurements() {
         "acting ? .55 : 1",
         "breath.duration=1.2",
         "CATransform3DMakeRotation(-4*M_PI/180",
+        "NSAppearanceNameVibrantDark",
+        "ADTooltipDrawCardSurface",
+        "ADTooltipDrawCardEdge",
+        "ADTooltipDrawShadow",
     ] {
         assert!(
             tooltip.contains(measurement),
             "missing tooltip measurement: {measurement}"
         );
     }
+    let bridge = include_str!("cursor_overlay_bridge.m");
+    assert!(bridge.contains("ADCodexActive() ? 0.0 : ADHighlightPad"));
+    let chrome = include_str!("cursor_overlay_chrome_bridge.m");
+    assert!(chrome.contains("ADDrawClickOutline"));
+    assert!(chrome.contains("0xFFAA3C, 0.35"));
+    assert!(chrome.contains("0xFFB547, 0.12"));
+    assert!(chrome.contains("0x000000, 0.45"));
 }
 
 #[test]

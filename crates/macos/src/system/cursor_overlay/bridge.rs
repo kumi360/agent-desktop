@@ -373,5 +373,9 @@ mod tests;
 mod brass_bitmap_tests;
 
 #[cfg(test)]
+#[path = "brass_tooltip_outline_tests.rs"]
+mod brass_tooltip_outline_tests;
+
+#[cfg(test)]
 #[path = "headless_static_tests.rs"]
 mod headless_static_tests;

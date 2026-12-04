@@ -14,18 +14,48 @@ pub(super) fn stopped() -> bool {
     unsafe { agent_desktop_cursor_tooltip_stopped() }
 }
 
+pub(super) fn strip_agent_prefix<'a>(
+    label: &'a str,
+    agent_id: Option<&str>,
+    agent_name: &str,
+) -> &'a str {
+    let mut current = label.trim();
+    while let Some((head, rest)) = current.split_once(" · ") {
+        let is_agent_uuid = head.starts_with("agent-")
+            && head.len() > "agent-".len()
+            && head
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+        let matches_id = agent_id.is_some_and(|id| !id.is_empty() && head == id);
+        let matches_name = !agent_name.is_empty() && head == agent_name;
+        if is_agent_uuid || matches_id || matches_name {
+            current = rest.trim_start();
+        } else {
+            break;
+        }
+    }
+    current
+}
+
 pub(super) fn present(instruction: &CursorOverlayInstruction, screen: &Rect) {
     if let Some(tooltip) = instruction.tooltip() {
         draw(tooltip, instruction.destination(), screen);
         return;
     }
-    let agent = std::env::var("AGENT_DESKTOP_AGENT_ID").unwrap_or_else(|_| "Agent".into());
-    let label = instruction.label().unwrap_or("");
-    let state = if label.contains("Stopped by you") {
+    let env_agent = std::env::var("AGENT_DESKTOP_AGENT_ID")
+        .ok()
+        .filter(|s| !s.is_empty());
+    let agent = env_agent.as_deref().unwrap_or("Agent");
+    let raw_label = instruction.label().unwrap_or("");
+    let state_preview = strip_agent_prefix(raw_label, env_agent.as_deref(), agent);
+    let state = if state_preview.contains("Stopped by you") {
         CursorTooltipState::Stopped
-    } else if label == "Done" || label.contains("Completed, ending") {
+    } else if state_preview == "Done"
+        || state_preview.starts_with("Done · ")
+        || state_preview.contains("Completed, ending")
+    {
         CursorTooltipState::Done
-    } else if label.starts_with("Starting") {
+    } else if state_preview.starts_with("Starting") {
         CursorTooltipState::Starting
     } else if instruction.is_click() {
         CursorTooltipState::Clicking
@@ -37,12 +67,10 @@ pub(super) fn present(instruction: &CursorOverlayInstruction, screen: &Rect) {
     } else {
         CursorTooltipState::Moving
     };
-    let mut tooltip = CursorTooltip::from_env(&agent, state);
-    if !label.is_empty() && !label.contains('@') {
-        tooltip.action = agent_desktop_core::cursor_overlay::truncate_words(
-            label.strip_prefix(&format!("{agent} · ")).unwrap_or(label),
-            64,
-        );
+    let mut tooltip = CursorTooltip::from_env(agent, state);
+    let clean_label = strip_agent_prefix(raw_label, env_agent.as_deref(), &tooltip.name);
+    if !clean_label.is_empty() && !clean_label.contains('@') {
+        tooltip.action = agent_desktop_core::cursor_overlay::truncate_words(clean_label, 64);
     }
     tooltip.target_frame = instruction.target().copied();
     draw(&tooltip, instruction.destination(), screen);
@@ -116,4 +144,62 @@ fn slot(tip: &Point, size: (f64, f64), screen: &Rect, target: Option<&Rect>) -> 
         }
     }
     placed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::strip_agent_prefix;
+
+    #[test]
+    fn strip_agent_prefix_removes_uuid_and_name_but_preserves_done_steps() {
+        assert_eq!(
+            strip_agent_prefix(
+                "agent-c8a0a37c-7ebb-4c82-97f8-8d18583ccfb8 · Clicking Save",
+                None,
+                "Kite"
+            ),
+            "Clicking Save"
+        );
+        assert_eq!(
+            strip_agent_prefix(
+                "agent-c8a0a37c-7ebb-4c82-97f8-8d18583ccfb8 · agent-c8a0a37c-7ebb-4c82-97f8-8d18583ccfb8 · Clicking Save",
+                Some("agent-c8a0a37c-7ebb-4c82-97f8-8d18583ccfb8"),
+                "Kite"
+            ),
+            "Clicking Save"
+        );
+        assert_eq!(
+            strip_agent_prefix("Kite · Clicking Save in Finder", None, "Kite"),
+            "Clicking Save in Finder"
+        );
+        assert_eq!(
+            strip_agent_prefix("Done · 7 steps", None, "Kite"),
+            "Done · 7 steps"
+        );
+        assert_eq!(
+            strip_agent_prefix(
+                "agent-a40e81eb-f5fd-411f-a485-53c87059ee5f · Done · 4 steps",
+                None,
+                "Orin"
+            ),
+            "Done · 4 steps"
+        );
+    }
+
+    #[test]
+    fn strip_agent_prefix_two_thousand_seeds() {
+        let mut seed = 0x0821_u64;
+        for _ in 0..2000 {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+            let id = format!("agent-{:08x}-{:04x}", (seed >> 32) as u32, seed as u16);
+            let steps = (seed % 19) + 1;
+            let raw_click = format!("{id} · Clicking Save");
+            assert_eq!(
+                strip_agent_prefix(&raw_click, None, "Kite"),
+                "Clicking Save"
+            );
+            let raw_done = format!("Done · {steps} steps");
+            assert_eq!(strip_agent_prefix(&raw_done, Some(&id), "Kite"), raw_done);
+        }
+    }
 }

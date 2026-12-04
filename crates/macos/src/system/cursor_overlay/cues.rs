@@ -7,6 +7,7 @@
 
 use agent_desktop_core::{
     CURSOR_NARRATION_HOLD_MS, CURSOR_THINK_DELAY_MS, CursorOverlayInstruction, CursorPhase,
+    cursor_overlay::CursorTooltip,
 };
 use std::time::{Duration, Instant};
 
@@ -19,26 +20,58 @@ const THINK_DELAY_MID_STEP_MS: u64 = 2_500;
 pub(super) struct Cues {
     narrated_at: Option<Instant>,
     label: Option<String>,
+    tooltip: Option<CursorTooltip>,
     settled: bool,
     thinking: bool,
 }
 
 impl Cues {
-    /// An effect sent with no label of its own keeps the narration of the
-    /// step it finishes on screen, so "Clicking Bold" stays while the click
-    /// lands instead of blinking away.
+    /// An effect sent with no label or tooltip of its own keeps the narration
+    /// and structured Tooltip v2 of the step it finishes on screen, so
+    /// "Clicking Save in Finder" stays while the click lands instead of
+    /// collapsing or blinking away.
     pub(super) fn carry(
         &self,
         instruction: &CursorOverlayInstruction,
     ) -> Option<CursorOverlayInstruction> {
-        let label = self.label.as_deref()?;
-        (instruction.label().is_none() && instruction.phase() == CursorPhase::Effect)
-            .then(|| instruction.clone().with_narration(Some(label)))
+        if instruction.phase() != CursorPhase::Effect {
+            return None;
+        }
+        let carry_label = instruction
+            .label()
+            .is_none()
+            .then_some(self.label.as_deref())
+            .flatten();
+        let carry_tooltip = instruction
+            .tooltip()
+            .is_none()
+            .then_some(self.tooltip.as_ref())
+            .flatten();
+        if carry_label.is_none() && carry_tooltip.is_none() {
+            return None;
+        }
+        let mut carried = instruction.clone();
+        if let Some(label) = carry_label {
+            carried = carried.with_narration(Some(label));
+        }
+        if let Some(tip) = carry_tooltip {
+            let mut tip = tip.clone();
+            if let Some(target) = instruction.target().copied() {
+                tip.target_frame = Some(target);
+            }
+            carried = carried.with_tooltip(tip);
+        }
+        Some(carried)
     }
 
     pub(super) fn drawn(&mut self, instruction: &CursorOverlayInstruction, now: Instant) {
         let phase = instruction.phase();
         let caret = matches!(phase, CursorPhase::Caret | CursorPhase::CaretFollow);
+        if let Some(tooltip) = instruction.tooltip() {
+            self.tooltip = Some(tooltip.clone());
+        } else if !instruction.is_narrated() && !caret {
+            self.tooltip = None;
+        }
         if instruction.is_narrated() {
             self.narrated_at = Some(now);
             self.label = instruction.label().map(str::to_owned);
@@ -55,6 +88,7 @@ impl Cues {
     pub(super) fn opened(&mut self) {
         self.narrated_at = None;
         self.label = None;
+        self.tooltip = None;
         self.settled = true;
         self.thinking = false;
     }
@@ -72,6 +106,7 @@ impl Cues {
         self.thinking = true;
         self.narrated_at = None;
         self.label = None;
+        self.tooltip = None;
     }
 
     pub(super) fn stop_thinking(&mut self) -> bool {
@@ -89,6 +124,7 @@ impl Cues {
     pub(super) fn narration_faded(&mut self) {
         self.narrated_at = None;
         self.label = None;
+        self.tooltip = None;
     }
 }
 

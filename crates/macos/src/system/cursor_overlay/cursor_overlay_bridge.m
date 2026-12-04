@@ -468,8 +468,9 @@ void agent_desktop_cursor_overlay_think(bool on, double x, double y, double widt
 
 static NSRect ADTargetFrame(const AgentDesktopCursorRenderConfig *config, double mainHeight) {
     const double *target = config->target;
-    return NSMakeRect(target[0] - ADHighlightPad, mainHeight - target[1] - target[3] - ADHighlightPad,
-                      target[2] + ADHighlightPad * 2.0, target[3] + ADHighlightPad * 2.0);
+    CGFloat pad = ADCodexActive() ? 0.0 : ADHighlightPad;
+    return NSMakeRect(target[0] - pad, mainHeight - target[1] - target[3] - pad,
+                      target[2] + pad * 2.0, target[3] + pad * 2.0);
 }
 
 static void ADHighlightTarget(const AgentDesktopCursorRenderConfig *config, double mainHeight) {
