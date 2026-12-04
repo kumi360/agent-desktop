@@ -29,8 +29,11 @@ static BOOL ADReadSealCoord(const char **cursor, int *outVal) {
 }
 
 static NSArray<NSNumber *> *ADParseSealPath(NSString *raw) {
-    if (![raw isKindOfClass:NSString.class] || raw.length < 10 || raw.length > 64) return nil;
-    const char *p = raw.UTF8String;
+    if (![raw isKindOfClass:NSString.class]) return nil;
+    NSUInteger utf8Len = [raw lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+    if (utf8Len < 10 || utf8Len > 64 || utf8Len != raw.length) return nil;
+    const char *start = raw.UTF8String;
+    const char *p = start;
     if (!p || *p != 'M') return nil;
     p++;
     int x = 0, y = 0;
@@ -40,8 +43,10 @@ static NSArray<NSNumber *> *ADParseSealPath(NSString *raw) {
     int xs[9], ys[9];
     size_t count = 1;
     xs[0] = x; ys[0] = y;
+    char prevCmd = 0;
     while (*p != '\0') {
         char cmd = *p++;
+        if (cmd == prevCmd) return nil;
         int next = 0;
         if (!ADReadSealCoord(&p, &next)) return nil;
         if (cmd == 'H' && next != x) { x = next; }
@@ -53,8 +58,9 @@ static NSArray<NSNumber *> *ADParseSealPath(NSString *raw) {
         }
         xs[count] = x; ys[count] = y;
         count++;
+        prevCmd = cmd;
     }
-    if (count < 4) return nil;
+    if ((NSUInteger)(p - start) != utf8Len || count < 4) return nil;
     NSMutableArray<NSNumber *> *coords = [NSMutableArray arrayWithCapacity:count * 2];
     for (size_t i = 0; i < count; i++) {
         [coords addObject:@(xs[i])];
@@ -63,10 +69,16 @@ static NSArray<NSNumber *> *ADParseSealPath(NSString *raw) {
     return coords;
 }
 
-bool agent_desktop_cursor_parse_seal_path(const char *raw, double *out_xy, size_t max_pairs, size_t *out_pairs) {
+bool agent_desktop_cursor_parse_seal_path_bytes(
+    const uint8_t *raw,
+    size_t raw_len,
+    double *out_xy,
+    size_t max_pairs,
+    size_t *out_pairs
+) {
     @autoreleasepool {
         if (!raw) return false;
-        NSString *text = [NSString stringWithUTF8String:raw];
+        NSString *text = [[NSString alloc] initWithBytes:raw length:raw_len encoding:NSUTF8StringEncoding];
         NSArray<NSNumber *> *coords = ADParseSealPath(text);
         if (!coords) return false;
         size_t pairs = coords.count / 2;
@@ -77,6 +89,11 @@ bool agent_desktop_cursor_parse_seal_path(const char *raw, double *out_xy, size_
         }
         return true;
     }
+}
+
+bool agent_desktop_cursor_parse_seal_path(const char *raw, double *out_xy, size_t max_pairs, size_t *out_pairs) {
+    if (!raw) return false;
+    return agent_desktop_cursor_parse_seal_path_bytes((const uint8_t *)raw, strlen(raw), out_xy, max_pairs, out_pairs);
 }
 
 @interface ADSealView : NSView
@@ -131,6 +148,38 @@ bool agent_desktop_cursor_parse_seal_path(const char *raw, double *out_xy, size_
     CGContextRestoreGState(ctx);
 }
 @end
+
+bool agent_desktop_cursor_seal_bitmap(
+    const char *seal,
+    const char *seal_path,
+    const char *state,
+    uint8_t *pixels,
+    size_t side
+) {
+    @autoreleasepool {
+        if (!pixels || side < 24) return false;
+        CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+        CGContextRef ctx = CGBitmapContextCreate(
+            pixels, side, side, 8, side * 4, space,
+            kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big
+        );
+        CGColorSpaceRelease(space);
+        if (!ctx) return false;
+        CGContextTranslateCTM(ctx, 0, (CGFloat)side);
+        CGContextScaleCTM(ctx, 1, -1);
+        NSGraphicsContext *gc = [NSGraphicsContext graphicsContextWithCGContext:ctx flipped:YES];
+        [NSGraphicsContext saveGraphicsState];
+        [NSGraphicsContext setCurrentContext:gc];
+        ADSealView *view = [[ADSealView alloc] initWithFrame:NSMakeRect(0, 0, (CGFloat)side, (CGFloat)side)];
+        view.seal = seal ? [NSString stringWithUTF8String:seal] : @"";
+        view.sealPath = seal_path ? [NSString stringWithUTF8String:seal_path] : nil;
+        view.state = state ? [NSString stringWithUTF8String:state] : @"done";
+        [view drawRect:view.bounds];
+        [NSGraphicsContext restoreGraphicsState];
+        CGContextRelease(ctx);
+        return true;
+    }
+}
 
 static NSTextField *ADTooltipText(NSString *value, NSRect frame, CGFloat size, CGFloat weight, NSColor *color) {
     NSTextField *text=[NSTextField labelWithString:value?:@""];

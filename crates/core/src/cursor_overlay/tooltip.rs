@@ -125,25 +125,39 @@ fn parse_grid_coord(rest: &str) -> Option<(u8, &str)> {
 }
 
 /// Strictly validates Board 128 canonical one-stroke seal paths (`M<x> <y>([HV]<n>)+`)
-/// on the 3x3 `{7, 12, 17}` grid inside `0 0 24 24` (`3..=8` orthogonal non-zero strokes).
+/// on the 3x3 `{7, 12, 17}` grid inside `0 0 24 24` (`3..=8` alternating orthogonal non-zero strokes).
 pub fn parse_board_seal_path(raw: &str) -> Option<Vec<(u8, u8)>> {
+    if !raw.is_ascii() || !(10..=64).contains(&raw.len()) {
+        return None;
+    }
     let rest = raw.strip_prefix('M')?;
     let (mut x, rest) = parse_grid_coord(rest)?;
     let rest = rest.strip_prefix(' ')?;
     let (mut y, mut rest) = parse_grid_coord(rest)?;
     let mut points = vec![(x, y)];
+    let mut prev_cmd: Option<char> = None;
     while !rest.is_empty() {
-        let (cmd, after_cmd) = rest.split_at(1);
+        let (cmd, after_cmd) = if let Some(after) = rest.strip_prefix('H') {
+            ('H', after)
+        } else if let Some(after) = rest.strip_prefix('V') {
+            ('V', after)
+        } else {
+            return None;
+        };
+        if prev_cmd == Some(cmd) {
+            return None;
+        }
         let (next, after_num) = parse_grid_coord(after_cmd)?;
         match cmd {
-            "H" if next != x => x = next,
-            "V" if next != y => y = next,
+            'H' if next != x => x = next,
+            'V' if next != y => y = next,
             _ => return None,
         }
         if points.len() >= 9 || points.contains(&(x, y)) {
             return None;
         }
         points.push((x, y));
+        prev_cmd = Some(cmd);
         rest = after_num;
     }
     (points.len() >= 4).then_some(points)

@@ -6,6 +6,20 @@ unsafe extern "C" {
         max_pairs: usize,
         out_pairs: *mut usize,
     ) -> bool;
+    fn agent_desktop_cursor_parse_seal_path_bytes(
+        raw: *const u8,
+        raw_len: usize,
+        out_xy: *mut f64,
+        max_pairs: usize,
+        out_pairs: *mut usize,
+    ) -> bool;
+    fn agent_desktop_cursor_seal_bitmap(
+        seal: *const std::ffi::c_char,
+        seal_path: *const std::ffi::c_char,
+        state: *const std::ffi::c_char,
+        pixels: *mut u8,
+        side: usize,
+    ) -> bool;
 }
 
 #[test]
@@ -143,9 +157,15 @@ fn native_objc_seal_path_parser_validates_board_128_paths() {
         "M7 7H12V12",
         "M7 7H7V12H17",
         "M7 7H18V12H17",
+        "m7 7v17h17v12",
         "M7 7L17 17H12V7",
         "M7 7V17H17V12Z",
         "M7 7H12V12H7V7",
+        "M7 7V17H17V12…",
+        "M7 7—12",
+        "M7 7\u{00A0}H12V12H17",
+        "M7 7H17H12V17",
+        "M7 7H12H17V12",
     ] {
         let c = std::ffi::CString::new(bad).unwrap();
         let rejected = unsafe {
@@ -153,4 +173,91 @@ fn native_objc_seal_path_parser_validates_board_128_paths() {
         };
         assert!(!rejected, "Obj-C parser must reject {bad:?}");
     }
+
+    let embedded_nul = b"M7 7V17H17V12\0junk";
+    let nul_rejected = unsafe {
+        agent_desktop_cursor_parse_seal_path_bytes(
+            embedded_nul.as_ptr(),
+            embedded_nul.len(),
+            xy.as_mut_ptr(),
+            9,
+            &mut pairs,
+        )
+    };
+    assert!(
+        !nul_rejected,
+        "Obj-C parser must reject embedded NUL payload"
+    );
+}
+
+fn render_seal(seal: &str, seal_path: Option<&str>, state: &str) -> Vec<u8> {
+    let side = 48_usize;
+    let mut pixels = vec![0_u8; side * side * 4];
+    let c_seal = std::ffi::CString::new(seal).unwrap();
+    let c_path = seal_path.map(|p| std::ffi::CString::new(p).unwrap());
+    let c_state = std::ffi::CString::new(state).unwrap();
+    let ok = unsafe {
+        agent_desktop_cursor_seal_bitmap(
+            c_seal.as_ptr(),
+            c_path.as_ref().map_or(std::ptr::null(), |p| p.as_ptr()),
+            c_state.as_ptr(),
+            pixels.as_mut_ptr(),
+            side,
+        )
+    };
+    assert!(ok, "ADSealView offscreen render failed");
+    pixels
+}
+
+fn interior_alpha_count(pixels: &[u8]) -> usize {
+    let mut count = 0;
+    for y in 12..=35 {
+        for x in 12..=35 {
+            if pixels[(y * 48 + x) * 4 + 3] > 16 {
+                count += 1;
+            }
+        }
+    }
+    count
+}
+
+#[test]
+fn native_objc_seal_view_renders_stored_pool_path_and_empty_fallback() {
+    let pool = "M7 7V17H17V12H12V7H17";
+    let with_pool = render_seal("ash", Some(pool), "clicking");
+    assert!(
+        interior_alpha_count(&with_pool) > 40,
+        "expected visible pool glyph inside ADSealView"
+    );
+    assert!(
+        with_pool[(34 * 48 + 34) * 4 + 3] > 128,
+        "expected pool corner (17,17) painted"
+    );
+
+    let empty = render_seal("ash", None, "done");
+    assert_eq!(
+        interior_alpha_count(&empty),
+        0,
+        "unset seal_path must leave squircle interior empty"
+    );
+    assert!(empty[(4 * 48 + 24) * 4 + 3] > 180, "rim must paint");
+    assert!(empty[(40 * 48 + 40) * 4 + 3] > 180, "stud must paint");
+
+    let invalid = render_seal("ash", Some("M7 7V17H17V12…"), "done");
+    assert_eq!(
+        interior_alpha_count(&invalid),
+        0,
+        "invalid non-ASCII seal_path must leave squircle interior empty"
+    );
+
+    let roster = render_seal("kite", Some(pool), "clicking");
+    assert!(
+        roster[(24 * 48 + 24) * 4 + 3] > 128,
+        "roster Kite path must paint (12,12)"
+    );
+    assert_eq!(
+        roster[(34 * 48 + 34) * 4 + 3],
+        0,
+        "roster Kite seal must take precedence over pool path at (17,17)"
+    );
 }

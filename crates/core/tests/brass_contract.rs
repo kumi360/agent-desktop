@@ -214,7 +214,7 @@ fn board_128_seal_path_validation_and_env_plumbing() {
             .args(["--exact", "board_128_seal_path_validation_and_env_plumbing"])
             .env("SEAL_PATH_WORKER", "invalid")
             .env("AGENT_DESKTOP_AGENT_ICON", "ash")
-            .env("AGENT_DESKTOP_AGENT_SEAL_PATH", "M0 0L24 24")
+            .env("AGENT_DESKTOP_AGENT_SEAL_PATH", "M7 7V17H17V12…")
             .status()
             .unwrap()
             .success();
@@ -244,6 +244,12 @@ fn board_128_seal_path_validation_and_env_plumbing() {
         "M7 7V17H17V12Z",
         "M7 7L17 17H12V7",
         "M7 7H12V12H7V7",
+        "M7 7V17H17V12…",
+        "M7 7—12",
+        "M7 7\u{00A0}H12V12H17",
+        "M7 7H17H12V17",
+        "M7 7H12H17V12",
+        "M7 7V17H17V12\0junk",
     ] {
         assert_eq!(parse_board_seal_path(bad), None, "must reject {bad:?}");
     }
