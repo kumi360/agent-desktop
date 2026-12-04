@@ -6,6 +6,27 @@ pub(crate) mod keyboard_map;
 use agent_desktop_core::{AdapterError, Deadline, ErrorCode, KeyCombo};
 
 #[cfg(target_os = "macos")]
+pub(crate) fn post_return_to_pid(
+    combo: &KeyCombo,
+    target_pid: i32,
+    deadline: Deadline,
+) -> Result<(), AdapterError> {
+    if !combo.is_return_or_shift_return() {
+        return Err(AdapterError::new(
+            ErrorCode::PolicyDenied,
+            "Only return and shift+return can be posted to a background process",
+        ));
+    }
+    let key_code = crate::input::keyboard::keyboard_map::key_name_to_code(&combo.key)?;
+    crate::input::keyboard::keyboard_event::post_key_to_pid(
+        key_code,
+        crate::input::mouse::event_flags(&combo.modifiers),
+        target_pid,
+        deadline,
+    )
+}
+
+#[cfg(target_os = "macos")]
 pub(crate) fn synthesize_key(
     combo: &KeyCombo,
     target_pid: Option<i32>,

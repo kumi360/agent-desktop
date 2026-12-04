@@ -1,7 +1,7 @@
 use agent_desktop_core::{
-    context::CommandContext,
-    cursor_overlay::{truncate_words, CursorTooltip, CursorTooltipState},
     AppError, CursorOverlayConfig, CursorOverlayControl, Deadline, FileLock, PlatformAdapter,
+    context::CommandContext,
+    cursor_overlay::{CursorTooltip, CursorTooltipState, truncate_words},
 };
 
 use crate::cli::Commands;

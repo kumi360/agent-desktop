@@ -8,6 +8,31 @@ const TEXT_CHUNK_BUDGET: Duration = Duration::from_millis(400);
 const MAX_TEXT_UTF16: usize = 1_000_000;
 const TEXT_CHUNK_UTF16: usize = 32;
 
+/// Posts one key to `target_pid` only. This is the headless exception for
+/// Return and Shift-Return: it never uses the HID tap, so a missing target
+/// cannot land on the frontmost app.
+pub(crate) fn post_key_to_pid(
+    key_code: u16,
+    flags: CGEventFlags,
+    target_pid: i32,
+    deadline: Deadline,
+) -> Result<(), AdapterError> {
+    if target_pid <= 0 {
+        return Err(AdapterError::new(
+            ErrorCode::InvalidArgs,
+            "Text key delivery needs a process id",
+        ));
+    }
+    let mut delivery = crate::actions::DeliveryTracker::from_delivered_units(0);
+    ensure_budget(deadline, 1, delivery)?;
+    let source = event_source().map_err(|error| delivery.annotate(error))?;
+    let down = create_key_event(&source, key_code, true, flags)
+        .map_err(|error| delivery.annotate(error))?;
+    let up = create_key_event(&source, key_code, false, flags)
+        .map_err(|error| delivery.annotate(error))?;
+    post_pair((down, up), Some(target_pid), deadline, &mut delivery, 1)
+}
+
 pub(crate) fn post_key(
     key_code: u16,
     flags: CGEventFlags,
@@ -136,9 +161,12 @@ fn event_source() -> Result<CGEventSource, AdapterError> {
 fn post(event: &CGEvent, target_pid: Option<i32>) {
     if let Some(pid) = target_pid {
         event.post_to_pid(pid);
-    } else {
-        event.post(CGEventTapLocation::HID);
+        return;
     }
+    if agent_desktop_core::InteractionPolicy::headless_locked() {
+        return;
+    }
+    event.post(CGEventTapLocation::HID);
 }
 
 fn sleep_bounded(

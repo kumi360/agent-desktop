@@ -28,6 +28,15 @@ fn press_for_app(
     tracing::debug!(pid = process.pid.get(), "system: press key for app");
     let identity = crate::system::process::process_identity::require_core(&process)?;
     let pid = identity.pid();
+    if !policy.allow_focus_steal && combo.is_return_or_shift_return() {
+        crate::input::keyboard::post_return_to_pid(combo, pid, deadline)?;
+        return post_delivery_process_result(
+            &process,
+            ActionStep::succeeded("CGEventPostToPid")
+                .with_mechanism(StepMechanism::PhysicalSynthetic)
+                .with_verified(false),
+        );
+    }
     let app = crate::tree::element_for_pid(pid);
 
     if uses_menu_shortcut(combo, policy) {

@@ -7,6 +7,10 @@ fn locked_commands_fail_before_permissions_or_resolution() {
     for args in [
         vec!["--headed", "version"],
         vec!["press", "cmd+c"],
+        vec!["press", "return"],
+        vec!["press", "shift+return"],
+        vec!["press", "cmd+return", "--app", "TextEdit"],
+        vec!["--headed", "press", "return", "--app", "TextEdit"],
         vec!["focus", "@s1:e1"],
         vec!["focus-window", "--window-id", "w-1"],
         vec!["double-click", "@s1:e1"],
@@ -56,6 +60,7 @@ fn locked_commands_fail_before_permissions_or_resolution() {
 fn locked_batch_rejects_smuggled_bypass_commands() {
     for batch_json in [
         r#"[{"command":"press","args":{"combo":"cmd+c"}}]"#,
+        r#"[{"command":"press","args":{"combo":"return"}}]"#,
         r#"[{"command":"launch","args":{"app":"Safari","activate":true}}]"#,
         r#"[{"command":"permissions","args":{"guide":true}}]"#,
         r#"[{"command":"permissions","args":{"request":true}}]"#,
@@ -103,8 +108,11 @@ fn locked_mcp_catalog_omits_physical_and_cursor_hide_tools() {
         .iter()
         .map(|t| t["name"].as_str().unwrap())
         .collect();
+    assert!(
+        names.contains(&"desktop_press"),
+        "headless lock must keep targeted return available, got {names:?}"
+    );
     for n in [
-        "press",
         "focus",
         "focus_window",
         "double_click",
@@ -190,4 +198,20 @@ fn mcp_session_bootstraps_enabled_cursor_manifest_and_exits_within_2s_with_infli
     );
 
     let _ = std::fs::remove_dir_all(&state_root);
+}
+
+#[test]
+fn locked_return_to_a_missing_app_is_not_a_policy_denial() {
+    let out = Command::new(env!("CARGO_BIN_EXE_agent-desktop"))
+        .args(["press", "return", "--app", "KiteMissingTextKeyApp"])
+        .env("AGENT_DESKTOP_POLICY_LOCK", "headless")
+        .env("AGENT_DESKTOP_CURSOR", "off")
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(!out.status.success(), "{text}");
+    assert!(
+        !text.contains("POLICY_DENIED"),
+        "targeted return must pass the lock: {text}"
+    );
 }
