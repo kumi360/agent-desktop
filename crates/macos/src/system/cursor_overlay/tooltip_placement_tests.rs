@@ -31,6 +31,49 @@ fn done_at_parked_send_clears_mic_and_composer_controls() {
     }
 }
 
+/// The signed J3 and J4 frames. One recorded pixel is one point.
+/// The cursor is on Send. That control is the only rect the clearance check
+/// is handed. The mic beside it, and the chat row above it, still have to stay
+/// clear. Hiding the chip is allowed when no slot is clear.
+fn misses_or_hides(tip: &Point, seen: &[Rect], visual: &[Rect]) {
+    let screen = rect(0., 30., 2560., 1410.);
+    let Some(chip) = place(tip, (264., 62.), &screen, None, &[], seen) else {
+        return;
+    };
+    for obstacle in visual {
+        assert!(
+            intersect_rects(chip, *obstacle).is_none(),
+            "chip {chip:?} covers {obstacle:?}"
+        );
+    }
+}
+
+/// j3-160735.mov at 89.108 s: mic top y=1366, 17 pt covered, plus the bubble end.
+/// The stale read is that mic shifted 80 pt up. j4-161003.mov at 115.0 s: mic top y=1364, 16 pt covered.
+#[test]
+fn done_chip_misses_the_signed_j3_and_j4_frames() {
+    let j3_tip = Point {
+        x: 1181.5,
+        y: 1391.,
+    };
+    let j3_send = rect(1160., 1373., 43., 30.);
+    let j3_mic = rect(1202., 1366., 48., 45.);
+    let j3_bubble = rect(994., 1306., 255., 40.);
+    misses_or_hides(&j3_tip, &[j3_send], &[j3_mic, j3_bubble]);
+    misses_or_hides(
+        &j3_tip,
+        &[rect(1202., 1286., 48., 45.)],
+        &[j3_mic, j3_bubble],
+    );
+
+    let j4_tip = Point { x: 1175., y: 1388. };
+    misses_or_hides(
+        &j4_tip,
+        &[rect(1160., 1373., 30., 30.)],
+        &[rect(1202., 1364., 48., 48.)],
+    );
+}
+
 #[test]
 fn done_clears_each_button_when_it_occupies_the_bottom_flip_slot() {
     let screen = rect(-1280., 24., 1280., 800.);

@@ -30,10 +30,44 @@ pub(super) fn place(
     blocked.extend(peers.iter().copied());
     blocked.extend(target.copied());
     blocked.push(pointer);
+    if target.is_none() && !occupied.is_empty() {
+        blocked.extend(parked_clearance(tip, size, occupied));
+    }
     if clear(preferred, screen, &blocked) {
         return Some(preferred);
     }
     nearest_clear(preferred, screen, &mut blocked)
+}
+
+/// Space the parked cursor still has to leave empty: the chat row above each
+/// known control, one button-width on either side of it, and the same reach
+/// around the cursor itself when those rects are in the wrong place.
+fn parked_clearance(tip: &Point, chip: (f64, f64), controls: &[Rect]) -> Vec<Rect> {
+    let (width, height) = chip;
+    let mut extra = Vec::with_capacity(controls.len() * 2 + 1);
+    for control in controls {
+        extra.push(Rect {
+            x: control.x - width,
+            y: control.y - (height + 8.),
+            width: control.width + width * 2.,
+            height: height + 8.,
+        });
+        let side = 64.;
+        extra.push(Rect {
+            x: control.x - side,
+            y: control.y - 16.,
+            width: control.width + side * 2.,
+            height: control.height + 32.,
+        });
+    }
+    let above = height + 48. + 8.;
+    extra.push(Rect {
+        x: tip.x - 88.,
+        y: tip.y - above,
+        width: 176.,
+        height: above + 32.,
+    });
+    extra
 }
 
 /// At each horizontal obstacle edge, find free vertical intervals. The nearest
