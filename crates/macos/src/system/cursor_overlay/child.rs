@@ -180,11 +180,14 @@ fn handle(control: &CursorOverlayControl, state: &mut OverlayState) -> Result<bo
     if let Some(image_changed) = absorb_settings(control, state) {
         bridge::apply_style(&state.style, image_changed);
     }
-    if control.is_hide() || control.is_show() {
-        if control.is_show() {
-            bridge::show();
-        } else if state.dragging {
+    if chip_leaves(control) {
+        if control.is_hide() && state.dragging {
             bridge::hide();
+        } else if control.is_show() {
+            bridge::show();
+            bridge::hide_tooltip();
+        } else {
+            bridge::hide_tooltip();
         }
         apply_landing_memory(control, state, None);
         return Ok(true);
@@ -287,6 +290,12 @@ fn absorb_style(control: &CursorOverlayControl, state: &mut OverlayState) -> Opt
     let image_changed = state.style.images() != style.images();
     state.style = style.clone();
     Some(image_changed)
+}
+
+/// The chip leaves when the action ends (`show`) and on every `hide`.
+/// A drag hide removes the cursor as well, which also removes the chip.
+pub(super) fn chip_leaves(control: &CursorOverlayControl) -> bool {
+    control.is_hide() || control.is_show()
 }
 
 fn apply_landing_memory(

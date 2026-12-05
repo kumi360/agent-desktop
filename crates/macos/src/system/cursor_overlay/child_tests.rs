@@ -190,6 +190,14 @@ fn travel_and_effect_phases_end_the_drag() {
 }
 
 #[test]
+fn chip_leaves_when_the_action_ends_and_on_hide() {
+    assert!(chip_leaves(&CursorOverlayControl::show("run".into())));
+    assert!(chip_leaves(&CursorOverlayControl::hide("run".into())));
+    let travel = instruction(Point { x: 10.0, y: 10.0 }, false);
+    assert!(!chip_leaves(&presented("run", travel)));
+}
+
+#[test]
 fn show_leaves_the_remembered_landing_unchanged() {
     let previous = Point { x: 100.0, y: 100.0 };
     let mut remembered = state(Some(previous.clone()));

@@ -23,6 +23,29 @@ pub fn flip_tooltip_rect(tip: &Point, rect: &Rect, visible: &Rect, target: Optio
     r
 }
 
+/// The row above the control. A new message sits there, and a bottom-edge flip
+/// used to land the chip on that row. The band is one chip tall and wide enough
+/// that a chip beside a narrow control still cannot cover the row.
+fn row_above(target: &Rect, size: (f64, f64)) -> Rect {
+    Rect {
+        x: target.x - size.0,
+        y: target.y - size.1,
+        width: target.width + size.0 * 2.0,
+        height: size.1,
+    }
+}
+
+fn on_screen(r: &Rect, visible: &Rect) -> bool {
+    r.x >= visible.x
+        && r.y >= visible.y
+        && r.x + r.width <= visible.x + visible.width
+        && r.y + r.height <= visible.y + visible.height
+}
+
+fn covers_tip(r: &Rect, tip: &Point) -> bool {
+    tip.x >= r.x && tip.x <= r.x + r.width && tip.y >= r.y && tip.y <= r.y + r.height
+}
+
 pub fn compute_tooltip_placement(
     tip: &Point,
     size: (f64, f64),
@@ -39,22 +62,29 @@ pub fn compute_tooltip_placement(
     if target.is_some_and(|t| overlaps(&default, t)) {
         default.y = target.map_or(default.y, |t| t.y + t.height + 8.0);
     }
+    let band = target.map(|t| row_above(t, size));
     let mut rect = flip_tooltip_rect(tip, &default, visible, target);
     for prior in earlier {
         if overlaps(&rect, prior) {
             rect.y = prior.y + prior.height + 6.0;
         }
     }
-    let valid = |r: &Rect| {
-        r.x >= visible.x
-            && r.y >= visible.y
-            && r.x + r.width <= visible.x + visible.width
-            && r.y + r.height <= visible.y + visible.height
-            && !target.is_some_and(|t| overlaps(r, t))
-            && !(tip.x >= r.x && tip.x <= r.x + r.width && tip.y >= r.y && tip.y <= r.y + r.height)
-            && earlier.iter().all(|p| !overlaps(r, p))
+    let clear = |r: &Rect, avoid_row: bool| {
+        if !on_screen(r, visible) {
+            return false;
+        }
+        if target.is_some_and(|t| overlaps(r, t)) {
+            return false;
+        }
+        if avoid_row && band.as_ref().is_some_and(|b| overlaps(r, b)) {
+            return false;
+        }
+        if covers_tip(r, tip) {
+            return false;
+        }
+        earlier.iter().all(|p| !overlaps(r, p))
     };
-    if valid(&rect) {
+    if clear(&rect, true) {
         return rect;
     }
     let mut xs = vec![
@@ -69,6 +99,10 @@ pub fn compute_tooltip_placement(
         visible.y,
         visible.y + visible.height - size.1,
     ];
+    if let Some(t) = target {
+        ys.insert(0, t.y - size.1 - size.1);
+        ys.insert(1, t.y + t.height + 8.0);
+    }
     for obstacle in target.into_iter().chain(earlier) {
         xs.extend([obstacle.x - size.0 - 8.0, obstacle.x + obstacle.width + 8.0]);
         ys.extend([
@@ -77,18 +111,37 @@ pub fn compute_tooltip_placement(
             obstacle.y + obstacle.height + 8.0,
         ]);
     }
-    for y in ys {
-        for x in &xs {
-            let r = Rect {
-                x: *x,
-                y,
-                width: size.0,
-                height: size.1,
-            };
-            if valid(&r) {
-                return r;
+    for avoid_row in [true, false] {
+        for y in &ys {
+            for x in &xs {
+                let r = Rect {
+                    x: *x,
+                    y: *y,
+                    width: size.0,
+                    height: size.1,
+                };
+                if clear(&r, avoid_row) {
+                    return r;
+                }
             }
         }
     }
-    flip_tooltip_rect(tip, &default, visible, target)
+    let flipped = flip_tooltip_rect(tip, &default, visible, target);
+    if let Some(t) = target {
+        if overlaps(&flipped, t) {
+            let above = Rect {
+                x: flipped.x.clamp(
+                    visible.x,
+                    (visible.x + visible.width - size.0).max(visible.x),
+                ),
+                y: (t.y - 8.0 - size.1).max(visible.y),
+                width: size.0,
+                height: size.1,
+            };
+            if on_screen(&above, visible) && !overlaps(&above, t) {
+                return above;
+            }
+        }
+    }
+    flipped
 }

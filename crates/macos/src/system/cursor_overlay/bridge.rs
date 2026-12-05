@@ -84,6 +84,7 @@ unsafe extern "C" {
         height: f64,
     );
     fn agent_desktop_cursor_overlay_hide();
+    fn agent_desktop_cursor_overlay_tooltip_hide();
     fn agent_desktop_cursor_overlay_rest();
     fn agent_desktop_cursor_overlay_show();
     fn agent_desktop_cursor_overlay_fade_label();
@@ -325,6 +326,11 @@ pub(super) fn fade_out(seconds: f64) {
 
 pub(super) fn hide() {
     unsafe { agent_desktop_cursor_overlay_hide() }
+}
+
+/// Takes the action chip off screen and leaves the cursor where it is.
+pub(super) fn hide_tooltip() {
+    unsafe { agent_desktop_cursor_overlay_tooltip_hide() }
 }
 
 /// Fades the label away and clears it, leaving the cursor where it is.

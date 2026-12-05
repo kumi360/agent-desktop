@@ -334,6 +334,10 @@ void agent_desktop_cursor_overlay_fade_out(double seconds) {
     }
 }
 
+void agent_desktop_cursor_overlay_tooltip_hide(void) {
+    ADTooltipHide();
+}
+
 void agent_desktop_cursor_overlay_hide(void) {
     ADThinkStop();
     ADOrbTrailClear();

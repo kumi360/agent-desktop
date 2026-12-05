@@ -159,11 +159,55 @@ fn bottom_flip_anchors_the_bottom_for_every_height() {
         height: 30.0,
     };
     for height in [28.0, 62.0, 79.0, 80.0, 97.0, 180.0] {
-        for obstacle in [None, Some(&target)] {
-            let r = compute_tooltip_placement(&tip, (264.0, height), &visible, obstacle, &[]);
-            assert_eq!(r.y + r.height, obstacle.map_or(tip.y, |t| t.y) - 8.0);
-        }
+        let open = compute_tooltip_placement(&tip, (264.0, height), &visible, None, &[]);
+        assert_eq!(open.y + open.height, tip.y - 8.0);
+        let r = compute_tooltip_placement(&tip, (264.0, height), &visible, Some(&target), &[]);
+        assert!(
+            r.y + r.height <= target.y - height + 0.01,
+            "chip covers the row above the control: {r:?} height {height}"
+        );
+        assert!(!overlaps(&r, &target), "{r:?}");
+        assert!(r.y >= 0.0 && r.x + r.width <= 1200.0 && r.y + r.height <= 900.0);
     }
+}
+
+#[test]
+fn tooltip_misses_a_wide_control_and_the_row_above_a_bottom_field() {
+    let screen = Rect {
+        x: 0.0,
+        y: 0.0,
+        width: 1440.0,
+        height: 900.0,
+    };
+    let title = Rect {
+        x: 80.0,
+        y: 160.0,
+        width: 900.0,
+        height: 40.0,
+    };
+    let tip = Point { x: 120.0, y: 180.0 };
+    let chip = compute_tooltip_placement(&tip, (264.0, 62.0), &screen, Some(&title), &[]);
+    assert!(!overlaps(&chip, &title), "{chip:?}");
+    let composer = Rect {
+        x: 40.0,
+        y: 820.0,
+        width: 700.0,
+        height: 44.0,
+    };
+    let bubble = Rect {
+        x: 360.0,
+        y: 820.0 - 72.0,
+        width: 280.0,
+        height: 64.0,
+    };
+    let typing = Point {
+        x: composer.x + composer.width - 24.0,
+        y: composer.y + 20.0,
+    };
+    let over_send =
+        compute_tooltip_placement(&typing, (264.0, 62.0), &screen, Some(&composer), &[]);
+    assert!(!overlaps(&over_send, &composer), "{over_send:?}");
+    assert!(!overlaps(&over_send, &bubble), "{over_send:?}");
 }
 
 #[test]

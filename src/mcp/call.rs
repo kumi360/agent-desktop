@@ -1,6 +1,6 @@
 //! Runs one tool call as a child process of this same binary and maps its JSON envelope to an MCP result.
 
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
 use std::process::{Command, Stdio};

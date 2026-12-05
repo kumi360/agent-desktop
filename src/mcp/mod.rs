@@ -6,13 +6,13 @@ mod catalog;
 mod lifetime;
 mod wire;
 
-use clap::{parser::ValueSource, ArgAction, ArgMatches, Command, CommandFactory};
-use serde_json::{json, Map, Value};
+use clap::{ArgAction, ArgMatches, Command, CommandFactory, parser::ValueSource};
+use serde_json::{Map, Value, json};
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
 
 use crate::cli::Cli;
-use wire::{read_message, write_line, RpcError};
+use wire::{RpcError, read_message, write_line};
 
 const MODERN_VERSION: &str = "2026-07-28";
 const LEGACY_VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
