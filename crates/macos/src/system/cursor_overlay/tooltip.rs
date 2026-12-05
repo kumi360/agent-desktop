@@ -1,6 +1,6 @@
 use agent_desktop_core::{
     CursorOverlayInstruction, CursorPhase, Deadline, FileLock, Point, Rect,
-    cursor_overlay::{CursorTooltip, CursorTooltipState, place_tooltip_clear_of_controls},
+    cursor_overlay::{CursorTooltip, CursorTooltipState},
 };
 use std::ffi::{CString, c_char};
 
@@ -37,10 +37,12 @@ pub(super) fn strip_agent_prefix<'a>(
     current
 }
 
-pub(super) fn present(instruction: &CursorOverlayInstruction, screen: &Rect) {
+pub(super) fn present(
+    instruction: &CursorOverlayInstruction,
+    screen: &Rect,
+) -> Option<TravelPlacement> {
     if let Some(tooltip) = instruction.tooltip() {
-        draw(tooltip, instruction.destination(), screen);
-        return;
+        return draw(tooltip, instruction.destination(), screen);
     }
     let env_agent = std::env::var("AGENT_DESKTOP_AGENT_ID")
         .ok()
@@ -73,10 +75,29 @@ pub(super) fn present(instruction: &CursorOverlayInstruction, screen: &Rect) {
         tooltip.action = agent_desktop_core::cursor_overlay::truncate_words(clean_label, 64);
     }
     tooltip.target_frame = instruction.target().copied();
-    draw(&tooltip, instruction.destination(), screen);
+    draw(&tooltip, instruction.destination(), screen)
 }
 
-fn draw(tooltip: &CursorTooltip, tip: &Point, screen: &Rect) {
+pub(super) struct TravelPlacement {
+    relative: Rect,
+    occupied: Vec<Rect>,
+}
+
+impl TravelPlacement {
+    pub(super) fn clear_at(&self, point: &Point, screen: &Rect) -> bool {
+        super::tooltip_placement::clear(
+            Rect {
+                x: point.x + self.relative.x,
+                y: point.y + self.relative.y,
+                ..self.relative
+            },
+            screen,
+            &self.occupied,
+        )
+    }
+}
+
+fn draw(tooltip: &CursorTooltip, tip: &Point, screen: &Rect) -> Option<TravelPlacement> {
     let height = if tooltip.collapsed {
         28.0
     } else {
@@ -94,13 +115,17 @@ fn draw(tooltip: &CursorTooltip, tip: &Point, screen: &Rect) {
     } else {
         264.0
     };
-    let placed = slot(tip, (width, height), screen, tooltip.target_frame.as_ref());
-    let Some(json) = serde_json::to_string(tooltip)
+    let mut occupied = super::tooltip_surfaces::occupied_at(tip, screen)?;
+    let placed = slot(
+        tip,
+        (width, height),
+        screen,
+        tooltip.target_frame.as_ref(),
+        &mut occupied,
+    )?;
+    let json = serde_json::to_string(tooltip)
         .ok()
-        .and_then(|s| CString::new(s).ok())
-    else {
-        return;
-    };
+        .and_then(|s| CString::new(s).ok())?;
     unsafe {
         agent_desktop_cursor_tooltip(
             json.as_ptr(),
@@ -109,10 +134,25 @@ fn draw(tooltip: &CursorTooltip, tip: &Point, screen: &Rect) {
             tip.y,
         )
     };
+    occupied.extend(tooltip.target_frame);
+    Some(TravelPlacement {
+        relative: Rect {
+            x: placed.x - tip.x,
+            y: placed.y - tip.y,
+            ..placed
+        },
+        occupied,
+    })
 }
 
-fn slot(tip: &Point, size: (f64, f64), screen: &Rect, target: Option<&Rect>) -> Rect {
-    let fallback = || place_tooltip_clear_of_controls(tip, size, screen, target, &[]);
+fn slot(
+    tip: &Point,
+    size: (f64, f64),
+    screen: &Rect,
+    target: Option<&Rect>,
+    occupied: &mut Vec<Rect>,
+) -> Option<Rect> {
+    let fallback = || super::tooltip_placement::place(tip, size, screen, target, &[], occupied);
     let Ok(root) = agent_desktop_core::session::agent_desktop_dir() else {
         return fallback();
     };
@@ -135,8 +175,11 @@ fn slot(tip: &Point, size: (f64, f64), screen: &Rect, target: Option<&Rect>) -> 
         *pid != std::process::id() && unsafe { libc::kill(*pid as i32, 0) } == 0
     });
     let earlier = slots.iter().map(|(_, r)| *r).collect::<Vec<_>>();
-    let placed = place_tooltip_clear_of_controls(tip, size, screen, target, &earlier);
-    slots.push((std::process::id(), placed));
+    let placed = super::tooltip_placement::place(tip, size, screen, target, &earlier, occupied);
+    occupied.extend(earlier);
+    if let Some(rect) = placed {
+        slots.push((std::process::id(), rect));
+    }
     if let Ok(bytes) = serde_json::to_vec(&slots) {
         let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
         if std::fs::write(&tmp, bytes).is_ok() {
@@ -201,5 +244,38 @@ mod tests {
             let raw_done = format!("Done · {steps} steps");
             assert_eq!(strip_agent_prefix(&raw_done, Some(&id), "Kite"), raw_done);
         }
+    }
+}
+
+#[cfg(test)]
+mod travel_tests {
+    use super::*;
+
+    #[test]
+    fn chip_only_follows_through_frames_clear_of_composer_controls() {
+        let screen = Rect {
+            x: 0.,
+            y: 0.,
+            width: 1280.,
+            height: 800.,
+        };
+        let mic = Rect {
+            x: 922.,
+            y: 704.,
+            width: 48.,
+            height: 48.,
+        };
+        let placement = TravelPlacement {
+            relative: Rect {
+                x: 14.,
+                y: -70.,
+                width: 264.,
+                height: 62.,
+            },
+            occupied: vec![mic],
+        };
+        assert!(placement.clear_at(&Point { x: 400., y: 750. }, &screen));
+        assert!(!placement.clear_at(&Point { x: 700., y: 750. }, &screen));
+        assert!(placement.clear_at(&Point { x: 960., y: 750. }, &screen));
     }
 }

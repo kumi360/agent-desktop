@@ -9,6 +9,7 @@ typedef struct {
     double x;
     double y;
     double ripple;
+    bool showTooltip;
 } AgentDesktopCursorFrame;
 
 typedef struct {
@@ -561,7 +562,7 @@ bool agent_desktop_cursor_overlay_run(const AgentDesktopCursorFrame *frames,
 
             for (size_t index = 0; index < movementFrameCount; index += 1) {
                 ADMoveCursor(&frames[index], mainHeight);
-                ADTooltipFollow(frames[index].x,frames[index].y);
+                ADTooltipFollow(frames[index].x, frames[index].y, frames[index].showTooltip);
                 ADTooltipTick();
                 if (pointsOnArrival && frames[index].x == last->x && frames[index].y == last->y) {
                     ADPointerImageSelect(ADCursorWindow, ADPointer, true);

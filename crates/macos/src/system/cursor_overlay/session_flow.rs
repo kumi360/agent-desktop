@@ -11,7 +11,7 @@ use agent_desktop_core::{
     CursorOverlayInstruction, CursorPose, Point, farewell_chip_hold_ms,
 };
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::bridge::{self, RenderPace};
 
@@ -69,6 +69,7 @@ pub(super) fn farewell(at: Option<&Point>, completed: bool) {
 }
 
 pub(super) fn farewell_with_message(at: Option<&Point>, message: Option<&str>) {
+    let started = Instant::now();
     let Some(at) = at else {
         return;
     };
@@ -98,7 +99,8 @@ pub(super) fn farewell_with_message(at: Option<&Point>, message: Option<&str>) {
     }
     let visible_ms = farewell_chip_hold_ms(message);
     let fade_ms = (FAREWELL_FADE_SECONDS * 1_000.0).round() as u64;
-    bridge::hold(Duration::from_millis(visible_ms.saturating_sub(fade_ms)));
+    let hold = Duration::from_millis(visible_ms.saturating_sub(fade_ms));
+    bridge::hold(hold.saturating_sub(started.elapsed()));
     bridge::fade_out(fade);
 }
 

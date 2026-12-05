@@ -10,3 +10,5 @@ pub(crate) use child::entry_from_env;
 pub(crate) use spawn::update;
 
 mod tooltip;
+mod tooltip_placement;
+mod tooltip_surfaces;

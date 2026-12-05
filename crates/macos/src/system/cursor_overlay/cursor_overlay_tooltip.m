@@ -8,6 +8,7 @@ static NSSize ADTooltipCardSize;
 static CFTimeInterval ADTooltipStoppedAt;
 static bool ADTooltipHovered;
 static bool ADTooltipCollapsed;
+static bool ADTooltipSuppressed;
 static CFTimeInterval ADTooltipUpdated;
 
 static const CGFloat ADTooltipPadX = 48.0;
@@ -515,6 +516,7 @@ void agent_desktop_cursor_tooltip(const char *json, const double *rect, double x
         NSDictionary *decoded=[NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
         if (![decoded isKindOfClass:NSDictionary.class]) return;
         if (ADTooltipStoppedAt>0 && ![decoded[@"state"] isEqual:@"stopped"]) return;
+        ADTooltipSuppressed=NO;
         ADTooltipData=decoded; ADTooltipUpdated=CACurrentMediaTime(); ADTooltipCollapsed=[decoded[@"collapsed"] boolValue];
         double mainHeight=CGDisplayBounds(CGMainDisplayID()).size.height;
         NSRect cardFrame=NSMakeRect(rect[0],mainHeight-rect[1]-rect[3],rect[2],rect[3]);
@@ -545,16 +547,27 @@ void agent_desktop_cursor_tooltip(const char *json, const double *rect, double x
     }
 }
 
-void ADTooltipFollow(double x,double y) {
+void ADTooltipHide(void);
+
+void ADTooltipFollow(double x, double y, bool show) {
     if (!ADTooltipWindow || ADTooltipStoppedAt>0) return;
+    if (!show) {
+        if (!ADTooltipSuppressed) ADTooltipHide();
+        return;
+    }
     double mainHeight=CGDisplayBounds(CGMainDisplayID()).size.height;
     CGFloat cardX=x+ADTooltipOffset.x;
     CGFloat cardY=mainHeight-y-ADTooltipOffset.y-ADTooltipCardSize.height;
     [ADTooltipWindow setFrameOrigin:NSMakePoint(cardX-ADTooltipPadX,cardY-ADTooltipPadBottom)];
+    if (ADTooltipSuppressed) {
+        ADTooltipSuppressed = NO;
+        ADTooltipWindow.alphaValue = 1;
+        [ADTooltipWindow orderFrontRegardless];
+    }
 }
 
 void ADTooltipTick(void) {
-    if (!ADTooltipWindow) return;
+    if (!ADTooltipWindow || ADTooltipSuppressed) return;
     NSRect cardScreen=ADTooltipCardScreenFrame();
     BOOL hover=NSPointInRect(NSEvent.mouseLocation,cardScreen);
     if (hover!=ADTooltipHovered) { ADTooltipHovered=hover; ADTooltipLayout(); }
@@ -569,9 +582,11 @@ void ADTooltipTick(void) {
 }
 
 bool agent_desktop_cursor_tooltip_stopped(void) { return ADTooltipStoppedAt>0; }
-void ADTooltipSetAlpha(double alpha) { if (ADTooltipWindow) ADTooltipWindow.alphaValue=alpha; }
+void ADTooltipSetAlpha(double alpha) { if (ADTooltipWindow && !ADTooltipSuppressed) ADTooltipWindow.alphaValue=alpha; }
 void ADTooltipHide(void) {
+    ADTooltipSuppressed = YES;
     if (!ADTooltipWindow) return;
+    ADTooltipWindow.ignoresMouseEvents = YES;
     // A stationary panel can ignore orderOut and stay painted. Alpha 0 is what
     // takes the dark chip off Approve and off a chat reply. The next tooltip
     // call sets alpha back to 1.

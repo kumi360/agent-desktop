@@ -30,6 +30,7 @@ struct NativeCursorFrame {
     x: f64,
     y: f64,
     ripple: f64,
+    show_tooltip: bool,
 }
 
 #[repr(C)]
@@ -204,15 +205,21 @@ pub(super) fn run(
     let RenderPace {
         fps, reduce_motion, ..
     } = pace;
+    let placement = super::tooltip::present(instruction, screen);
+    if placement.is_none() {
+        hide_tooltip();
+    }
     let frames = poses
         .iter()
         .map(|pose| NativeCursorFrame {
             x: pose.point.x,
             y: pose.point.y,
             ripple: pose.ripple,
+            show_tooltip: placement
+                .as_ref()
+                .is_some_and(|p| p.clear_at(&pose.point, screen)),
         })
         .collect::<Vec<_>>();
-    super::tooltip::present(instruction, screen);
     let label = instruction
         .label()
         .map(|value| CString::new(value.replace('\0', " ")))
