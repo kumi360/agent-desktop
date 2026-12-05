@@ -133,6 +133,7 @@ pub(crate) fn serve(matches: &ArgMatches) -> ExitCode {
         };
         if activity_events() && message["method"] == "notifications/desktop-done" {
             completed_steps = message["params"]["steps"].as_u64();
+            lifetime::publish_done(completed_steps);
             continue;
         }
         let server = Arc::clone(&server);

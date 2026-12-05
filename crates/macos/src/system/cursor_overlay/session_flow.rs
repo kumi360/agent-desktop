@@ -7,8 +7,8 @@
 //! later step continues from there instead of starting somewhere new.
 
 use agent_desktop_core::{
-    AMBIENT_CURSOR_ID, AdapterError, CURSOR_FAREWELL, CURSOR_FAREWELL_HOLD_MS,
-    CURSOR_INTRO_HOLD_MS, CursorOverlayConfig, CursorOverlayInstruction, CursorPose, Point,
+    AMBIENT_CURSOR_ID, AdapterError, CURSOR_FAREWELL, CURSOR_INTRO_HOLD_MS, CursorOverlayConfig,
+    CursorOverlayInstruction, CursorPose, Point, farewell_chip_hold_ms,
 };
 use std::path::PathBuf;
 use std::time::Duration;
@@ -96,7 +96,9 @@ pub(super) fn farewell_with_message(at: Option<&Point>, message: Option<&str>) {
     if bridge::run(&[CursorPose::still(at.clone())], pace, &note, &screen).is_err() {
         return;
     }
-    bridge::hold(Duration::from_millis(CURSOR_FAREWELL_HOLD_MS));
+    let visible_ms = farewell_chip_hold_ms(message);
+    let fade_ms = (FAREWELL_FADE_SECONDS * 1_000.0).round() as u64;
+    bridge::hold(Duration::from_millis(visible_ms.saturating_sub(fade_ms)));
     bridge::fade_out(fade);
 }
 

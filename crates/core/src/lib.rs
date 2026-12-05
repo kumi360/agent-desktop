@@ -50,11 +50,12 @@ pub use cursor_overlay::{
     CURSOR_NARRATION_HOLD_MS, CURSOR_OVERLAY_GREETING, CURSOR_REST_FADE_MS, CURSOR_SAME_POINT,
     CURSOR_THINK_DELAY_MS, CursorImage, CursorImages, CursorLook, CursorMotion,
     CursorMotionProfile, CursorOverlayConfig, CursorOverlayControl, CursorOverlayInstruction,
-    CursorOverlayStyle, CursorPhase, CursorPose, LABEL_FONT_POINTS, LABEL_PILL_HEIGHT,
-    LABEL_PILL_MAX_WIDTH, LABEL_PILL_PADDING, LABEL_SHADOW_BLUR, LABEL_SHADOW_OFFSET,
-    LABEL_SHADOW_OPACITY, LabelPill, MAX_CURSOR_IMAGE_BYTES, MAX_CURSOR_IMAGE_PATH_BYTES,
-    MAX_CURSOR_IMAGE_PIXELS, MAX_CURSOR_LABEL_BYTES, MAX_CURSOR_LABEL_WORDS, ambient_active,
-    ambient_config, cursor_env_off, place_label, present_window_cue, present_window_gone,
+    CursorOverlayStyle, CursorPhase, CursorPose, FINISHED_BANNER_HOLD_MS, LABEL_FONT_POINTS,
+    LABEL_PILL_HEIGHT, LABEL_PILL_MAX_WIDTH, LABEL_PILL_PADDING, LABEL_SHADOW_BLUR,
+    LABEL_SHADOW_OFFSET, LABEL_SHADOW_OPACITY, LabelPill, MAX_CURSOR_IMAGE_BYTES,
+    MAX_CURSOR_IMAGE_PATH_BYTES, MAX_CURSOR_IMAGE_PIXELS, MAX_CURSOR_LABEL_BYTES,
+    MAX_CURSOR_LABEL_WORDS, ambient_active, ambient_config, cursor_env_off, done_chip_visible,
+    farewell_chip_hold_ms, place_label, present_window_cue, present_window_gone,
     save_ambient_config, window_cue_point,
 };
 pub use input::clipboard_content::ClipboardContent;

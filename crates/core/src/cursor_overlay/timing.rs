@@ -26,6 +26,28 @@ pub const CURSOR_INTRO_HOLD_MS: u64 = 1_500;
 /// How long the closing note stays beside the cursor before it fades out.
 pub const CURSOR_FAREWELL_HOLD_MS: u64 = 2_000;
 
+/// How long the "has finished on this Mac" banner stays after the turn ends.
+/// The app uses the same 1.2s as `NOTICE_ACTION_RETENTION_MS` in
+/// `agent-desktop-sessions.ts`. The Done chip must leave on that instant.
+pub const FINISHED_BANNER_HOLD_MS: u64 = 1_200;
+
+/// How long a closing chip stays up. A Done chip matches the finished banner.
+/// Anything else keeps the longer cursor farewell.
+pub fn farewell_chip_hold_ms(message: &str) -> u64 {
+    let message = message.trim();
+    if message == "Done" || message.starts_with("Done · ") {
+        FINISHED_BANNER_HOLD_MS
+    } else {
+        CURSOR_FAREWELL_HOLD_MS
+    }
+}
+
+/// Whether the Done chip is still on screen `elapsed_ms` after the turn ended,
+/// on the same clock as the finished banner.
+pub fn done_chip_visible(elapsed_ms: u64) -> bool {
+    elapsed_ms < FINISHED_BANNER_HOLD_MS
+}
+
 /// What the cursor says when its session ends.
 pub const CURSOR_FAREWELL: &str = "Done";
 
@@ -55,3 +77,39 @@ pub const CURSOR_REST_FADE_MS: u64 = 156;
 /// arrives does not simply blink into place. The same caveat applies: the
 /// bridge holds its own copy for now.
 pub const CURSOR_LABEL_REVEAL_MS: u64 = 180;
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        CURSOR_FAREWELL_HOLD_MS, FINISHED_BANNER_HOLD_MS, done_chip_visible, farewell_chip_hold_ms,
+    };
+
+    #[test]
+    fn done_chip_hides_with_the_finished_banner() {
+        assert_eq!(
+            farewell_chip_hold_ms("Done · 6 steps"),
+            FINISHED_BANNER_HOLD_MS
+        );
+        assert_eq!(farewell_chip_hold_ms("Done"), FINISHED_BANNER_HOLD_MS);
+        assert_eq!(FINISHED_BANNER_HOLD_MS, 1_200);
+        assert!(done_chip_visible(FINISHED_BANNER_HOLD_MS - 1));
+        assert!(!done_chip_visible(FINISHED_BANNER_HOLD_MS));
+        assert!(!done_chip_visible(CURSOR_FAREWELL_HOLD_MS - 1));
+    }
+
+    #[test]
+    fn done_chip_hides_with_the_banner_across_seeds() {
+        let mut seed = 0x0825_u64;
+        for _ in 0..2_000 {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            let steps = (seed % 40) + 1;
+            let message = format!("Done · {steps} steps\n");
+            assert_eq!(farewell_chip_hold_ms(&message), FINISHED_BANNER_HOLD_MS);
+            let elapsed = seed % 5_000;
+            assert_eq!(
+                done_chip_visible(elapsed),
+                elapsed < FINISHED_BANNER_HOLD_MS
+            );
+        }
+    }
+}
