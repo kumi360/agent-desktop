@@ -60,7 +60,22 @@ pub fn control_row_under(target: &Rect, tip: &Point, chip: (f64, f64)) -> Rect {
     }
 }
 
-/// Places the chip off `target` and off the control row under it. `controls`
+/// The row under the caret, plus the slot a chip drops into after clearing
+/// that row. A title caret's chip used to land there and cover the Priority
+/// value and the Release picker.
+fn form_stack_under(target: &Rect, tip: &Point, chip: (f64, f64)) -> Rect {
+    let below = control_row_under(target, tip, chip);
+    let left = below.x.min(tip.x - chip.0 - 8.0);
+    let right = below.x + below.width;
+    Rect {
+        x: left,
+        y: below.y,
+        width: (right - left).max(chip.0),
+        height: below.height + chip.1 + 6.0,
+    }
+}
+
+/// Places the chip off `target` and off the form rows under it. `controls`
 /// are any further fields, pickers, or buttons the chip must not cover.
 pub fn place_tooltip_clear_of_controls(
     tip: &Point,
@@ -71,7 +86,7 @@ pub fn place_tooltip_clear_of_controls(
 ) -> Rect {
     let mut obstacles = Vec::with_capacity(controls.len() + 1);
     if let Some(target) = target {
-        obstacles.push(control_row_under(target, tip, size));
+        obstacles.push(form_stack_under(target, tip, size));
     }
     obstacles.extend(controls.iter().copied());
     compute_tooltip_placement(tip, size, visible, target, &obstacles)
@@ -95,9 +110,11 @@ pub fn compute_tooltip_placement(
     }
     let band = target.map(|t| row_above(t, size));
     let mut rect = flip_tooltip_rect(tip, &default, visible, target);
+    let mut pushed = false;
     for prior in earlier {
         if overlaps(&rect, prior) {
             rect.y = prior.y + prior.height + 6.0;
+            pushed = true;
         }
     }
     let clear = |r: &Rect, avoid_row: bool| {
@@ -115,7 +132,9 @@ pub fn compute_tooltip_placement(
         }
         earlier.iter().all(|p| !overlaps(r, p))
     };
-    if clear(&rect, true) {
+    // A chip that only had to move down is the one that covered the next
+    // picker row. Look for a nearer slot that stays off that stack first.
+    if !pushed && clear(&rect, true) {
         return rect;
     }
     let mut xs = vec![
@@ -142,6 +161,7 @@ pub fn compute_tooltip_placement(
             obstacle.y + obstacle.height + 8.0,
         ]);
     }
+    let mut best: Option<(bool, f64, Rect)> = None;
     for avoid_row in [true, false] {
         for y in &ys {
             for x in &xs {
@@ -151,11 +171,30 @@ pub fn compute_tooltip_placement(
                     width: size.0,
                     height: size.1,
                 };
-                if clear(&r, avoid_row) {
-                    return r;
+                if !clear(&r, avoid_row) {
+                    continue;
+                }
+                let dx = r.x + r.width / 2.0 - tip.x;
+                let dy = r.y + r.height / 2.0 - tip.y;
+                let score = dx * dx + dy * dy;
+                let replace = match best {
+                    None => true,
+                    Some((kept_clear_of_row, kept, _)) => {
+                        (avoid_row && !kept_clear_of_row)
+                            || (avoid_row == kept_clear_of_row && score < kept)
+                    }
+                };
+                if replace {
+                    best = Some((avoid_row, score, r));
                 }
             }
         }
+    }
+    if let Some((_, _, chosen)) = best {
+        return chosen;
+    }
+    if clear(&rect, true) {
+        return rect;
     }
     let flipped = flip_tooltip_rect(tip, &default, visible, target);
     if let Some(t) = target {

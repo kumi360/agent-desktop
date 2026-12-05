@@ -251,6 +251,56 @@ fn tooltip_misses_the_control_under_the_cursor_target() {
 }
 
 #[test]
+fn typing_chip_misses_priority_value_and_release_picker() {
+    let screen = Rect {
+        x: 0.0,
+        y: 0.0,
+        width: 1280.0,
+        height: 720.0,
+    };
+    let caret = Rect {
+        x: 860.0,
+        y: 188.0,
+        width: 2.0,
+        height: 18.0,
+    };
+    let tip = Point {
+        x: caret.x,
+        y: caret.y + caret.height / 2.0,
+    };
+    let priority = Rect {
+        x: 760.0,
+        y: 300.0,
+        width: 150.0,
+        height: 32.0,
+    };
+    let release = Rect {
+        x: 920.0,
+        y: 300.0,
+        width: 170.0,
+        height: 32.0,
+    };
+    let cancel = Rect {
+        x: 980.0,
+        y: 430.0,
+        width: 80.0,
+        height: 28.0,
+    };
+    let create = Rect {
+        x: 1080.0,
+        y: 430.0,
+        width: 120.0,
+        height: 28.0,
+    };
+    let chip = place_tooltip_clear_of_controls(&tip, (264.0, 79.0), &screen, Some(&caret), &[]);
+    assert!(!overlaps(&chip, &priority), "covers the Priority value {chip:?}");
+    assert!(!overlaps(&chip, &release), "covers the Release picker {chip:?}");
+    assert!(!overlaps(&chip, &cancel), "covers Cancel {chip:?}");
+    assert!(!overlaps(&chip, &create), "covers Create card {chip:?}");
+    assert!(!overlaps(&chip, &caret), "covers the caret {chip:?}");
+}
+
+#[test]
 fn tooltip_misses_the_reply_bubble_it_is_pointing_at() {
     let screen = Rect {
         x: 0.0,
