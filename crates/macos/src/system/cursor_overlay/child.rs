@@ -181,6 +181,7 @@ fn handle(control: &CursorOverlayControl, state: &mut OverlayState) -> Result<bo
         bridge::apply_style(&state.style, image_changed);
     }
     if chip_leaves(control) {
+        forget_action_chip(state);
         if control.is_hide() && state.dragging {
             bridge::hide();
         } else if control.is_show() {
@@ -296,6 +297,14 @@ fn absorb_style(control: &CursorOverlayControl, state: &mut OverlayState) -> Opt
 /// A drag hide removes the cursor as well, which also removes the chip.
 pub(super) fn chip_leaves(control: &CursorOverlayControl) -> bool {
     control.is_hide() || control.is_show()
+}
+
+/// Drops the action label so a later move cannot redraw it. The search chip
+/// stayed on a chat reply, and on Approve after the card closed, because the
+/// opening label was painted again after the window was told to hide.
+fn forget_action_chip(state: &mut OverlayState) {
+    state.opening_tooltip = None;
+    state.cues.drop_tooltip();
 }
 
 fn apply_landing_memory(

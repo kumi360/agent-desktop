@@ -190,6 +190,36 @@ fn travel_and_effect_phases_end_the_drag() {
 }
 
 #[test]
+fn ending_the_action_forgets_the_searching_chip() {
+    use agent_desktop_core::cursor_overlay::{CursorTooltip, CursorTooltipState};
+    let mut state = OverlayState::default();
+    let mut tooltip = CursorTooltip::from_env("agent-rook", CursorTooltipState::Reading);
+    tooltip.action = "Searching OpenBot".into();
+    state.opening_tooltip = Some(tooltip.clone());
+    let travel = instruction(Point { x: 40.0, y: 40.0 }, false).with_tooltip(tooltip);
+    state.cues.drawn(&travel, std::time::Instant::now());
+    let later = instruction(Point { x: 420.0, y: 640.0 }, false)
+        .with_phase(agent_desktop_core::CursorPhase::Effect);
+    assert!(
+        state
+            .cues
+            .carry(&later)
+            .and_then(|item| item.tooltip().cloned())
+            .is_some(),
+        "a search chip is still carried onto the next effect"
+    );
+    forget_action_chip(&mut state);
+    assert!(state.opening_tooltip.is_none());
+    assert!(
+        state
+            .cues
+            .carry(&later)
+            .and_then(|item| item.tooltip().cloned())
+            .is_none()
+    );
+}
+
+#[test]
 fn chip_leaves_when_the_action_ends_and_on_hide() {
     assert!(chip_leaves(&CursorOverlayControl::show("run".into())));
     assert!(chip_leaves(&CursorOverlayControl::hide("run".into())));

@@ -1,6 +1,6 @@
 use agent_desktop_core::{
     CursorOverlayInstruction, CursorPhase, Deadline, FileLock, Point, Rect,
-    cursor_overlay::{CursorTooltip, CursorTooltipState, compute_tooltip_placement},
+    cursor_overlay::{CursorTooltip, CursorTooltipState, place_tooltip_clear_of_controls},
 };
 use std::ffi::{CString, c_char};
 
@@ -112,7 +112,7 @@ fn draw(tooltip: &CursorTooltip, tip: &Point, screen: &Rect) {
 }
 
 fn slot(tip: &Point, size: (f64, f64), screen: &Rect, target: Option<&Rect>) -> Rect {
-    let fallback = || compute_tooltip_placement(tip, size, screen, target, &[]);
+    let fallback = || place_tooltip_clear_of_controls(tip, size, screen, target, &[]);
     let Ok(root) = agent_desktop_core::session::agent_desktop_dir() else {
         return fallback();
     };
@@ -135,7 +135,7 @@ fn slot(tip: &Point, size: (f64, f64), screen: &Rect, target: Option<&Rect>) -> 
         *pid != std::process::id() && unsafe { libc::kill(*pid as i32, 0) } == 0
     });
     let earlier = slots.iter().map(|(_, r)| *r).collect::<Vec<_>>();
-    let placed = compute_tooltip_placement(tip, size, screen, target, &earlier);
+    let placed = place_tooltip_clear_of_controls(tip, size, screen, target, &earlier);
     slots.push((std::process::id(), placed));
     if let Ok(bytes) = serde_json::to_vec(&slots) {
         let tmp = path.with_extension(format!("{}.tmp", std::process::id()));

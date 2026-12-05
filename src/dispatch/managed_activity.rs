@@ -132,6 +132,13 @@ impl DeferredActivity {
         }
         if self.shown {
             emit_activity(&finished_cue(self.command, self.index));
+            // A search is not a mutating command, so the dispatch hide/show
+            // pair never runs. Without this, the chip stays where the cursor
+            // stopped, including across a card close and reopen.
+            let _ = adapter.update_cursor_overlay(
+                &CursorOverlayControl::show(self.control.session_id().to_owned())
+                    .with_agent_id(self.control.agent_id().map(str::to_owned)),
+            );
         }
     }
 }
@@ -230,6 +237,62 @@ impl agent_desktop_core::SystemOps for OverlayDown {
     ) -> Result<(), agent_desktop_core::AdapterError> {
         Err(agent_desktop_core::AdapterError::not_supported("overlay"))
     }
+}
+
+#[cfg(test)]
+struct ChipHideRecorder {
+    shows: std::sync::atomic::AtomicUsize,
+}
+
+#[cfg(test)]
+impl agent_desktop_core::ObservationOps for ChipHideRecorder {}
+#[cfg(test)]
+impl agent_desktop_core::ActionOps for ChipHideRecorder {}
+#[cfg(test)]
+impl agent_desktop_core::InputOps for ChipHideRecorder {}
+#[cfg(test)]
+impl agent_desktop_core::SystemOps for ChipHideRecorder {
+    fn update_cursor_overlay(
+        &self,
+        control: &CursorOverlayControl,
+    ) -> Result<(), agent_desktop_core::AdapterError> {
+        if control.is_show() {
+            self.shows
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn finished_search_hides_the_chip() {
+    use serde_json::json;
+    ACTIVITY_LINES.with(|lines| lines.borrow_mut().clear());
+    let config = CursorOverlayConfig::enabled(None, 6).expect("overlay style");
+    let adapter = ChipHideRecorder {
+        shows: std::sync::atomic::AtomicUsize::new(0),
+    };
+    let activity = DeferredActivity {
+        control: CursorOverlayControl::enable("fixture-session".into(), config.style().clone())
+            .with_agent_id(Some("agent-rook".into())),
+        command: "find",
+        index: Some(0),
+        shown: true,
+    };
+    activity.finish(
+        &adapter,
+        &Ok(json!({ "disposition": { "delivery": "delivered_verified" } })),
+    );
+    assert_eq!(adapter.shows.load(std::sync::atomic::Ordering::Relaxed), 1);
+    let lines = ACTIVITY_LINES.with(|lines| lines.borrow().clone());
+    assert_eq!(
+        lines.last().map(|line| line["finished"].as_bool()),
+        Some(Some(true))
+    );
+    assert_eq!(
+        lines.last().map(|line| line["command"].as_str()),
+        Some(Some("find"))
+    );
 }
 
 #[cfg(test)]

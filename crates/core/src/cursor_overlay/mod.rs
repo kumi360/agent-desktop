@@ -76,5 +76,8 @@ mod tooltip;
 mod tooltip_placement;
 mod tooltip_state;
 pub use tooltip::{CursorTooltip, parse_board_seal_path, truncate_words};
-pub use tooltip_placement::{compute_tooltip_placement, flip_tooltip_rect};
+pub use tooltip_placement::{
+    compute_tooltip_placement, control_row_under, flip_tooltip_rect,
+    place_tooltip_clear_of_controls,
+};
 pub use tooltip_state::CursorTooltipState;

@@ -102,6 +102,12 @@ impl Cues {
         !self.thinking && quiet_for >= Duration::from_millis(delay)
     }
 
+    /// The action chip must not be carried onto the next move after the
+    /// action ends. A search used to leave "Searching OpenBot" on the reply.
+    pub(super) fn drop_tooltip(&mut self) {
+        self.tooltip = None;
+    }
+
     pub(super) fn start_thinking(&mut self) {
         self.thinking = true;
         self.narrated_at = None;

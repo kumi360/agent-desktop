@@ -46,6 +46,37 @@ fn covers_tip(r: &Rect, tip: &Point) -> bool {
     tip.x >= r.x && tip.x <= r.x + r.width && tip.y >= r.y && tip.y <= r.y + r.height
 }
 
+/// The controls sitting directly under the cursor's target. The default slot
+/// is just below that target, which is how a search field's chip covered the
+/// Done header and a picker's chip covered the next picker.
+pub fn control_row_under(target: &Rect, tip: &Point, chip: (f64, f64)) -> Rect {
+    let left = target.x.min(tip.x + 14.0);
+    let right = (target.x + target.width).max(tip.x + 14.0 + chip.0);
+    Rect {
+        x: left,
+        y: target.y + target.height,
+        width: (right - left).max(chip.0),
+        height: chip.1,
+    }
+}
+
+/// Places the chip off `target` and off the control row under it. `controls`
+/// are any further fields, pickers, or buttons the chip must not cover.
+pub fn place_tooltip_clear_of_controls(
+    tip: &Point,
+    size: (f64, f64),
+    visible: &Rect,
+    target: Option<&Rect>,
+    controls: &[Rect],
+) -> Rect {
+    let mut obstacles = Vec::with_capacity(controls.len() + 1);
+    if let Some(target) = target {
+        obstacles.push(control_row_under(target, tip, size));
+    }
+    obstacles.extend(controls.iter().copied());
+    compute_tooltip_placement(tip, size, visible, target, &obstacles)
+}
+
 pub fn compute_tooltip_placement(
     tip: &Point,
     size: (f64, f64),

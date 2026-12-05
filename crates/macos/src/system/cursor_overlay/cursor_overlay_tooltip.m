@@ -570,7 +570,14 @@ void ADTooltipTick(void) {
 
 bool agent_desktop_cursor_tooltip_stopped(void) { return ADTooltipStoppedAt>0; }
 void ADTooltipSetAlpha(double alpha) { if (ADTooltipWindow) ADTooltipWindow.alphaValue=alpha; }
-void ADTooltipHide(void) { if (ADTooltipWindow) { [ADTooltipWindow orderOut:nil]; ADTooltipWindow.alphaValue=1; } }
+void ADTooltipHide(void) {
+    if (!ADTooltipWindow) return;
+    // A stationary panel can ignore orderOut and stay painted. Alpha 0 is what
+    // takes the dark chip off Approve and off a chat reply. The next tooltip
+    // call sets alpha back to 1.
+    ADTooltipWindow.alphaValue = 0;
+    [ADTooltipWindow orderOut:nil];
+}
 void ADTooltipClose(void) { [ADTooltipWindow orderOut:nil]; ADTooltipWindow=nil; }
 
 void agent_desktop_tooltip_activate_stop_offscreen(const char *signal_path) {

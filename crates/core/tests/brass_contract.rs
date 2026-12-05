@@ -2,6 +2,7 @@ use agent_desktop_core::{
     CursorOverlayStyle, Point, Rect,
     cursor_overlay::{
         CursorTooltip, CursorTooltipState, compute_tooltip_placement, parse_board_seal_path,
+        place_tooltip_clear_of_controls,
     },
 };
 
@@ -169,6 +170,106 @@ fn bottom_flip_anchors_the_bottom_for_every_height() {
         assert!(!overlaps(&r, &target), "{r:?}");
         assert!(r.y >= 0.0 && r.x + r.width <= 1200.0 && r.y + r.height <= 900.0);
     }
+}
+
+#[test]
+fn tooltip_misses_the_control_under_the_cursor_target() {
+    let screen = Rect {
+        x: 0.0,
+        y: 0.0,
+        width: 2560.0,
+        height: 1440.0,
+    };
+    let chip_size = (264.0, 62.0);
+    let search = Rect {
+        x: 240.0,
+        y: 36.0,
+        width: 520.0,
+        height: 36.0,
+    };
+    let typing = Point {
+        x: search.x + 36.0,
+        y: search.y + 18.0,
+    };
+    let done = Rect {
+        x: typing.x + 20.0,
+        y: search.y + search.height + 4.0,
+        width: 180.0,
+        height: 28.0,
+    };
+    let chip = place_tooltip_clear_of_controls(&typing, chip_size, &screen, Some(&search), &[]);
+    assert!(
+        !overlaps(&chip, &search),
+        "covers the search field {chip:?}"
+    );
+    assert!(
+        !overlaps(&chip, &done),
+        "covers the Done header under the field {chip:?}"
+    );
+
+    let assignee = Rect {
+        x: 620.0,
+        y: 210.0,
+        width: 200.0,
+        height: 32.0,
+    };
+    let on_assignee = Point {
+        x: assignee.x + 48.0,
+        y: assignee.y + 16.0,
+    };
+    let priority = Rect {
+        x: assignee.x,
+        y: assignee.y + assignee.height + 6.0,
+        width: assignee.width,
+        height: 32.0,
+    };
+    let chip = place_tooltip_clear_of_controls(
+        &on_assignee,
+        chip_size,
+        &screen,
+        Some(&assignee),
+        &[priority],
+    );
+    assert!(!overlaps(&chip, &assignee), "covers the picker {chip:?}");
+    assert!(
+        !overlaps(&chip, &priority),
+        "covers the picker under the cursor target {chip:?}"
+    );
+
+    let create = Rect {
+        x: 980.0,
+        y: 460.0,
+        width: 128.0,
+        height: 32.0,
+    };
+    let on_create = Point {
+        x: create.x + 64.0,
+        y: create.y + 16.0,
+    };
+    let chip = place_tooltip_clear_of_controls(&on_create, chip_size, &screen, Some(&create), &[]);
+    assert!(!overlaps(&chip, &create), "covers the button {chip:?}");
+}
+
+#[test]
+fn tooltip_misses_the_reply_bubble_it_is_pointing_at() {
+    let screen = Rect {
+        x: 0.0,
+        y: 0.0,
+        width: 2560.0,
+        height: 1440.0,
+    };
+    let bubble = Rect {
+        x: 980.0,
+        y: 860.0,
+        width: 460.0,
+        height: 92.0,
+    };
+    let tip = Point {
+        x: bubble.x + bubble.width - 28.0,
+        y: bubble.y + 36.0,
+    };
+    let chip = compute_tooltip_placement(&tip, (264.0, 62.0), &screen, Some(&bubble), &[]);
+    assert!(!overlaps(&chip, &bubble), "{chip:?}");
 }
 
 #[test]
