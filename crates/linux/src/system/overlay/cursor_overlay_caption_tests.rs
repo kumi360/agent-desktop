@@ -201,3 +201,105 @@ fn live_x11_narrated_travel_repeats_and_keeps_private_captures_clear() {
         (pointer.root_x, pointer.root_y)
     );
 }
+
+#[test]
+#[ignore = "needs a private X11 desktop, with or without PangoCairo"]
+fn live_x11_narrated_cursor_survives_missing_fonts_and_skips_monitor_gaps() {
+    use x11rb::protocol::randr::ConnectionExt as _;
+    std::env::var("AGENT_DESKTOP_PRIVATE_SESSION").expect("private desktop");
+    let message = agent_desktop_core::CURSOR_FAREWELL;
+    let captions = match super::super::text::render(message, 1., 800, 250) {
+        Ok(_) => 1,
+        Err(error) => {
+            assert_eq!(
+                error.code,
+                agent_desktop_core::ErrorCode::PlatformNotSupported
+            );
+            0
+        }
+    };
+    let (c, index) = x11rb::connect(None).unwrap();
+    let root = c.setup().roots[index].root;
+    let monitors = c
+        .randr_get_monitors(root, true)
+        .unwrap()
+        .reply()
+        .unwrap()
+        .monitors;
+    assert!(!monitors.is_empty());
+    let config = CursorOverlayConfig::enabled(None, 6).unwrap();
+    let focus = c.get_input_focus().unwrap().reply().unwrap().focus;
+    let pointer = c.query_pointer(root).unwrap().reply().unwrap();
+    let inset = if crate::system::x11::capture::compositing::read(&c, index).unwrap() {
+        46
+    } else {
+        0
+    };
+    let mut first = None;
+    for (x, y) in [(20, 20), (740, 360)] {
+        let target = Point {
+            x: f64::from(x),
+            y: f64::from(y),
+        };
+        let request = CursorOverlayInstruction::new(target, &config, false)
+            .unwrap()
+            .with_narration(Some(message));
+        update(&CursorOverlayControl::present(ID.into(), request)).unwrap();
+        let windows = owned(&c, root, OWNER);
+        assert_eq!(windows.len(), 1);
+        let cursor = windows[0];
+        assert_eq!(cursor, *first.get_or_insert(cursor));
+        assert_eq!(owned(&c, root, CAPTION).len(), captions);
+        c.change_window_attributes(
+            cursor,
+            &ChangeWindowAttributesAux::new().event_mask(EventMask::STRUCTURE_NOTIFY),
+        )
+        .unwrap()
+        .check()
+        .unwrap();
+        let attrs = c.get_window_attributes(cursor).unwrap().reply().unwrap();
+        assert_eq!(attrs.map_state, MapState::VIEWABLE);
+        let pos = c.get_geometry(cursor).unwrap().reply().unwrap();
+        assert_eq!((pos.x + inset, pos.y + inset), (x, y));
+        let pixel = c
+            .get_image(
+                ImageFormat::Z_PIXMAP,
+                cursor,
+                inset + 6,
+                inset + 6,
+                1,
+                1,
+                u32::MAX,
+            )
+            .unwrap()
+            .reply()
+            .unwrap();
+        assert_eq!(
+            u32::from_ne_bytes(pixel.data.try_into().unwrap()),
+            0xff65_0ceb
+        );
+    }
+    let mut frames = 0;
+    while let Some(event) = c.poll_for_event().unwrap() {
+        if let x11rb::protocol::Event::ConfigureNotify(frame) = event {
+            let (x, y) = (frame.x + inset, frame.y + inset);
+            assert!(
+                monitors.iter().any(|m| {
+                    (0..i32::from(m.width)).contains(&(i32::from(x) - i32::from(m.x)))
+                        && (0..i32::from(m.height)).contains(&(i32::from(y) - i32::from(m.y)))
+                }),
+                "off-screen hotspot at {x}, {y}"
+            );
+            frames += 1;
+        }
+    }
+    assert!(frames > 0);
+    update(&CursorOverlayControl::disable(ID.into())).unwrap();
+    assert!(owned(&c, root, OWNER).is_empty());
+    assert_eq!(c.get_input_focus().unwrap().reply().unwrap().focus, focus);
+    let after = c.query_pointer(root).unwrap().reply().unwrap();
+    assert_eq!(
+        (after.root_x, after.root_y),
+        (pointer.root_x, pointer.root_y)
+    );
+}

@@ -1,7 +1,7 @@
 use super::hand_path::HandPath;
 use super::path_shape::PathShape;
 use super::{CursorMotionProfile, CursorPose};
-use crate::Point;
+use crate::{Point, Rect};
 
 const RIPPLE_MS: u64 = 300;
 
@@ -11,6 +11,7 @@ pub struct CursorMotion {
     dwell_ms: u64,
     click: bool,
     ripple: bool,
+    displays: Vec<Rect>,
 }
 
 impl CursorMotion {
@@ -46,7 +47,39 @@ impl CursorMotion {
             dwell_ms: profile.dwell_ms(),
             click: false,
             ripple: true,
+            displays: Vec::new(),
         }
+    }
+
+    /// Preserve an in-bounds trajectory. Near an edge, drop overshoot and bow
+    /// for the whole trip so the cursor eases into the target without a snap.
+    /// Only the drawn cursor uses this path. Input retains its exact target.
+    pub fn shaped_for_displays(
+        start: Point,
+        destination: Point,
+        profile: &CursorMotionProfile,
+        move_index: u64,
+        displays: &[Rect],
+    ) -> Self {
+        let original = Self::shaped(start.clone(), destination.clone(), profile, move_index);
+        if displays.is_empty()
+            || (0..original.duration_ms()).all(|ms| visible(displays, &original.sample(ms)))
+        {
+            return original;
+        }
+        let mut direct = profile.clone().validated().unwrap_or_default();
+        direct.set_overshoot(0.0);
+        direct.set_tremor(0.0);
+        direct.set_bow(0.0);
+        let mut motion = Self::shaped(start, destination, &direct, move_index);
+        if displays.len() > 1 {
+            motion.displays = displays
+                .iter()
+                .copied()
+                .filter(|r| r.width >= 1.0 && r.height >= 1.0 && r.validate().is_ok())
+                .collect();
+        }
+        motion
     }
 
     pub const fn with_impact(mut self, click: bool) -> Self {
@@ -80,7 +113,11 @@ impl CursorMotion {
         if elapsed_ms >= self.duration_ms {
             return self.path.destination();
         }
-        self.path.at(elapsed_ms as f64 / self.duration_ms as f64)
+        let point = self.path.at(elapsed_ms as f64 / self.duration_ms as f64);
+        if self.displays.is_empty() || visible(&self.displays, &point) {
+            return point;
+        }
+        nearest_pixel(&self.displays, point)
     }
 
     pub fn pose(&self, elapsed_ms: u64) -> CursorPose {
@@ -102,4 +139,26 @@ impl CursorMotion {
     const fn plays_ripple(&self) -> bool {
         self.click && self.ripple
     }
+}
+
+fn visible(displays: &[Rect], point: &Point) -> bool {
+    let (x, y) = (point.x.round(), point.y.round());
+    displays
+        .iter()
+        .any(|r| x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height)
+}
+
+/// The desktop bounding box can contain gaps between physical monitors.
+fn nearest_pixel(displays: &[Rect], point: Point) -> Point {
+    displays
+        .iter()
+        .map(|r| Point {
+            x: point.x.clamp(r.x, r.x + (r.width - 1.0)),
+            y: point.y.clamp(r.y, r.y + (r.height - 1.0)),
+        })
+        .min_by(|a, b| {
+            let distance = |p: &Point| (p.x - point.x).hypot(p.y - point.y);
+            distance(a).total_cmp(&distance(b))
+        })
+        .unwrap_or(point)
 }

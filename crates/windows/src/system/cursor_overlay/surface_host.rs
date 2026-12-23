@@ -195,11 +195,13 @@ impl SurfaceHost {
     fn travel(&mut self, destination: Point, target: Option<Rect>) {
         self.caret
             .hide_when_leaving(&self.presentation.pose, &destination);
-        let motion = CursorMotion::shaped(
+        let displays: Vec<_> = self.topology.monitors().iter().map(|m| m.bounds).collect();
+        let motion = CursorMotion::shaped_for_displays(
             self.presentation.pose.clone(),
             destination.clone(),
             &self.motion,
             self.moves,
+            &displays,
         )
         .with_impact(false)
         .with_ripple(false);

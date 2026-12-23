@@ -154,7 +154,7 @@ agent-desktop session end "$session_id"
 
 Without a session, `cursor-overlay enable` and `disable` return `INVALID_ARGS`.
 
-On X11, the session cursor stays visible between steps. The Codex cursor has a soft glow when a compositor is active. Without one, X11 draws the purple arrow and white rim alone. PangoCairo and a system font let the overlay display a black label before each narrated action. Control names and selected options are visible in the label. Typing labels omit the text you enter.
+On X11, the session cursor stays visible between steps. The Codex cursor has a soft glow when a compositor is active. Without one, X11 draws the purple arrow and white rim alone. PangoCairo and a system font let the overlay display a black label before each narrated action. If the label cannot be drawn, the cursor still moves without it. Control names and selected options are visible in the label. Typing labels omit the text you enter.
 On X11, enable returns `data.rendered: true`; on Wayland it saves the setting
 and returns `data.rendered: false` without drawing an overlay.
 

@@ -89,12 +89,16 @@ impl Caption {
         linger::hold(self.surface)
     }
 
+    pub(super) fn displays(&self) -> &[Rect] {
+        &self.monitors
+    }
+
     pub(super) fn surface(&self) -> &Overlay {
         &self.surface
     }
 }
 
-fn screens(surface: &Overlay, root: &Screen) -> Vec<Rect> {
+pub(super) fn screens(surface: &Overlay, root: &Screen) -> Vec<Rect> {
     let monitors = surface
         .connection
         .randr_get_monitors(root.root, true)

@@ -342,3 +342,7 @@ fn a_glide_without_overshoot_uses_the_whole_interval_in_both_directions() {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "motion_display_tests.rs"]
+mod displays;

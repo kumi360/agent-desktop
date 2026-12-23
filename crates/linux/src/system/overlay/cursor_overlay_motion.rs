@@ -138,22 +138,16 @@ fn slide(
         return place(cursor, caption, to);
     };
     use x11rb::connection::Connection;
-    let screen = &cursor.connection.setup().roots[cursor.screen];
-    let shape = |p| CursorMotion::shaped(cursor.point.clone(), to.clone(), p, 0);
-    let mut motion = shape(profile);
-    let outside = |p: Point| {
-        p.x.round() < 0.0
-            || p.y.round() < 0.0
-            || p.x.round() >= f64::from(screen.width_in_pixels)
-            || p.y.round() >= f64::from(screen.height_in_pixels)
+    let monitors;
+    let displays = if let Some(popup) = caption {
+        popup.displays()
+    } else {
+        let screen = &cursor.connection.setup().roots[cursor.screen];
+        monitors = super::caption::screens(cursor, screen);
+        &monitors
     };
-    if (0..motion.duration_ms()).any(|ms| outside(motion.sample(ms))) {
-        let mut direct = profile.clone();
-        direct.set_overshoot(0.0);
-        direct.set_tremor(0.0);
-        direct.set_bow(0.0);
-        motion = shape(&direct);
-    }
+    let motion =
+        CursorMotion::shaped_for_displays(cursor.point.clone(), to.clone(), profile, 0, displays);
     frames(motion.duration_ms(), |elapsed| {
         place(cursor, caption, &motion.sample(elapsed))
     })?;
@@ -192,13 +186,13 @@ pub(super) fn show(
     } else {
         None
     };
-    let caption = message
-        .map(|message| {
-            let owner =
-                serde_json::to_vec(&(control.session_id(), control.agent_id())).map_err(error)?;
-            Caption::new(display, &owner, &message, style.size(), (&cursor.point, to))
-        })
-        .transpose()?;
+    let caption = if let Some(message) = message {
+        let owner =
+            serde_json::to_vec(&(control.session_id(), control.agent_id())).map_err(error)?;
+        Caption::new(display, &owner, &message, style.size(), (&cursor.point, to)).ok()
+    } else {
+        None
+    };
     let lead = if opening {
         CURSOR_INTRO_HOLD_MS
     } else if control.is_travel() && instruction.is_some_and(|i| i.is_narrated()) {
