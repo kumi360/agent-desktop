@@ -120,3 +120,63 @@ fn children_that_were_read_are_never_dropped_by_a_refusal() {
     assert_eq!(read.elements.len(), 1);
     assert_eq!(read.total_count, 2);
 }
+
+fn refused_twice() -> ChildRead {
+    let mut read = refused();
+    read.status.health.native_read_failures = 2;
+    read.total_count = 4;
+    read
+}
+
+#[test]
+fn one_attempt_with_three_failures_is_one_refusal() {
+    let mut reads = 0;
+    let read = settle_refused(read_resilient(
+        &["AXChildren", "AXChildrenInNavigationOrder"],
+        std::time::Instant::now(),
+        |attribute| {
+            reads += 1;
+            let mut read = refused_twice();
+            if attribute == "AXChildren" {
+                read.total_count = 0;
+                read.source_availability = ChildSourceAvailability::Unknown;
+            } else {
+                read.status.health.native_read_failures = 1;
+            }
+            read
+        },
+    ));
+    assert_eq!(reads, 2);
+    assert_eq!(read.status.health.native_read_failures, 3);
+    assert_eq!(read.status.refused_attempts, 1);
+    assert!(!read.complete);
+    assert_eq!(read.total_count, 4);
+}
+
+#[test]
+fn two_of_three_attempts_with_several_failures_each_are_not_every_attempt() {
+    let mut reads = 0;
+    let read = settle_refused(read_resilient(
+        &["AXChildren"],
+        std::time::Instant::now() + std::time::Duration::from_millis(400),
+        |_| {
+            reads += 1;
+            if reads == 2 {
+                std::thread::sleep(std::time::Duration::from_millis(450));
+            }
+            refused_twice()
+        },
+    ));
+    assert_eq!(reads, 2);
+    assert_eq!(read.status.refused_attempts, 2);
+    assert!(!read.complete);
+    assert_eq!(read.total_count, 4);
+}
+
+#[test]
+fn three_attempts_with_several_failures_each_still_settle() {
+    let read = settled(|_, read| *read = refused_twice());
+    assert_eq!(read.status.refused_attempts, 3);
+    assert!(read.complete);
+    assert_eq!(read.total_count, 0);
+}

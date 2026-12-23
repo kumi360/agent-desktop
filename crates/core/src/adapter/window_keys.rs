@@ -18,3 +18,7 @@ pub(super) fn refusal(window: &WindowInfo, policy: InteractionPolicy) -> Adapter
     }))
     .with_disposition(crate::DeliverySemantics::not_delivered())
 }
+
+#[cfg(test)]
+#[path = "window_keys_tests.rs"]
+mod tests;

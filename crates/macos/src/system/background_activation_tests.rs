@@ -119,4 +119,43 @@ fn an_expired_deadline_never_starts_an_activation() {
         .err()
         .expect("an expired deadline is an error");
     assert_eq!(error.code, ErrorCode::Timeout);
+    assert_eq!(error.disposition, DeliverySemantics::not_delivered());
+    assert_eq!(
+        error.disposition.retry(),
+        agent_desktop_core::RetryDisposition::Safe
+    );
+}
+
+const HELPER_ENV: &str = "AD_ACTIVATION_TEST_HELPER";
+
+#[test]
+#[ignore = "re-executed as a child by a_waiting_signal_stops_the_wait_before_anything_is_read"]
+fn helper_waits_with_a_signal_pending() {
+    if std::env::var_os(HELPER_ENV).is_none() {
+        return;
+    }
+    crate::system::process::interrupt::forward_to_active_group();
+    let _hold = SignalHold::begin();
+    unsafe { libc::raise(libc::SIGTERM) };
+    let error = poll_until(deadline(60_000), Duration::from_secs(30), PAUSE, || {
+        std::process::exit(3)
+    })
+    .err();
+    let stopped = error.is_some_and(|error| error.code == ErrorCode::ActionFailed);
+    std::process::exit(if stopped { 7 } else { 4 });
+}
+
+#[test]
+fn a_waiting_signal_stops_the_wait_before_anything_is_read() {
+    let module = module_path!();
+    let local = module.split_once("::").map_or(module, |(_, rest)| rest);
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--ignored", "--exact"])
+        .arg(format!("{local}::helper_waits_with_a_signal_pending"))
+        .env(HELPER_ENV, "1")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(7), "{status}");
 }

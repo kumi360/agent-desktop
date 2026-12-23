@@ -65,3 +65,18 @@ fn an_unavailable_menu_item_is_refused_as_not_delivered_and_safe_to_retry() {
     );
     assert!(error.suggestion.is_some());
 }
+
+#[test]
+fn running_out_of_time_before_the_press_is_safe_to_retry() {
+    let deadline = agent_desktop_core::Deadline::after(1).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(3));
+    let element = crate::tree::element_for_pid(i32::try_from(std::process::id()).unwrap());
+    let error = ready_menu_item(&element, deadline)
+        .err()
+        .expect("an expired deadline is an error");
+    assert_eq!(error.code, ErrorCode::Timeout);
+    assert_eq!(
+        error.disposition,
+        agent_desktop_core::DeliverySemantics::not_delivered()
+    );
+}
