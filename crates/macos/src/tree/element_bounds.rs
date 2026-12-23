@@ -65,6 +65,12 @@ pub(crate) fn clips_descendants(role: &str) -> bool {
     )
 }
 
+/// A sheet or popover is drawn in a window of its own, which can be larger than
+/// the window it belongs to, so nothing above it in the tree cuts it off.
+pub(crate) fn has_own_surface(role: &str) -> bool {
+    matches!(role, "AXSheet" | "AXPopover")
+}
+
 pub(crate) fn intersect_rects(left: Rect, right: Rect) -> Option<Rect> {
     let x = left.x.max(right.x);
     let y = left.y.max(right.y);
@@ -86,6 +92,9 @@ pub(crate) fn clipped_viewport(
     if !clips_descendants(role) {
         return parent;
     }
+    if has_own_surface(role) {
+        return bounds;
+    }
     let parent = parent?;
     let bounds = bounds?;
     Some(intersect_rects(parent, bounds).unwrap_or(Rect {
@@ -96,35 +105,46 @@ pub(crate) fn clipped_viewport(
     }))
 }
 
+/// `inner` cut by `outer`, or `outer` alone while nothing has clipped yet.
+fn within(outer: Option<Rect>, inner: Option<Rect>) -> Option<Rect> {
+    match inner {
+        Some(inner) => clipped_viewport(outer, "AXWindow", Some(inner)),
+        None => outer,
+    }
+}
+
 pub(crate) fn ancestor_viewport(
     element: &AXElement,
     deadline: Deadline,
 ) -> Result<Option<Rect>, AdapterError> {
-    let mut viewport = owning_window_bounds(element, deadline)?;
-    if viewport.is_none() {
+    let window = owning_window_bounds(element, deadline)?;
+    if window.is_none() {
         return Ok(None);
     }
+    let mut inner: Option<Rect> = None;
     let instant = super::locator_deadline::from_operation(deadline)?;
     let mut current = super::surface_read::element(element, "AXParent", instant)?;
     for _ in 0..super::properties::element::ABSOLUTE_MAX_DEPTH {
         let Some(parent) = current else {
-            return Ok(viewport);
+            return Ok(within(window, inner));
         };
         let Some(role) = super::surface_read::string(&parent, "AXRole", instant)? else {
             return Ok(None);
         };
         if role == "AXApplication" {
-            return Ok(viewport);
+            return Ok(within(window, inner));
         }
         if clips_descendants(&role) {
-            viewport = clipped_viewport(
-                viewport,
-                &role,
-                read_bounds_with_deadline(&parent, instant)?,
-            );
+            let Some(bounds) = read_bounds_with_deadline(&parent, instant)? else {
+                return Ok(None);
+            };
+            inner = within(Some(bounds), inner);
+        }
+        if has_own_surface(&role) {
+            return Ok(inner);
         }
         if role == "AXWindow" {
-            return Ok(viewport);
+            return Ok(within(window, inner));
         }
         current = super::surface_read::element(&parent, "AXParent", instant)?;
     }

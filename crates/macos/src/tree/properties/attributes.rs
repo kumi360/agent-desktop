@@ -60,6 +60,8 @@ mod imp {
             .ok_or(MALFORMED_AX_VALUE)
     }
 
+    /// The first `max_values` elements of an array attribute. An empty array has no
+    /// index 0, so the accessibility API answers it with an illegal argument.
     pub(crate) fn copy_ax_array_prefix_result(
         el: &AXElement,
         attr: &str,
@@ -81,7 +83,9 @@ mod imp {
             if !value.is_null() {
                 drop(created_cf_array(value as CFTypeRef));
             }
-            return if is_absent_error(err) {
+            return if err == accessibility_sys::kAXErrorIllegalArgument {
+                Ok(Some(Vec::new()))
+            } else if is_absent_error(err) {
                 Ok(None)
             } else {
                 Err(err)

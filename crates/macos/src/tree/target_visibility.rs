@@ -5,7 +5,9 @@
 use agent_desktop_core::{AdapterError, Deadline, Rect, adapter::hit_test::TargetVisibility};
 
 use super::AXElement;
-use super::element_bounds::{clips_descendants, intersect_rects, read_bounds_with_deadline};
+use super::element_bounds::{
+    clips_descendants, has_own_surface, intersect_rects, read_bounds_with_deadline,
+};
 
 /// Reads where `element` can be seen right now. Any read that fails, any
 /// ancestry that cannot be walked to its application, and any element with no
@@ -62,6 +64,7 @@ fn hidden(reason: impl Into<String>) -> TargetVisibility {
 fn clip_by_ancestors(element: &AXElement, bounds: Rect, deadline: std::time::Instant) -> Clip {
     let mut visible = bounds;
     let mut in_window = false;
+    let mut own_surface = false;
     let mut current = Some(element.clone());
     for _ in 0..super::properties::element::ABSOLUTE_MAX_DEPTH {
         let Some(node) = current else {
@@ -96,7 +99,7 @@ fn clip_by_ancestors(element: &AXElement, bounds: Rect, deadline: std::time::Ins
         {
             return Clip::Hidden("its window is minimized".into());
         }
-        if clips_descendants(&role) && bounds.width > 0.0 && bounds.height > 0.0 {
+        if !own_surface && clips_descendants(&role) && bounds.width > 0.0 && bounds.height > 0.0 {
             let Ok(Some(frame)) = read_bounds_with_deadline(&node, deadline) else {
                 return Clip::Unknown;
             };
@@ -105,6 +108,7 @@ fn clip_by_ancestors(element: &AXElement, bounds: Rect, deadline: std::time::Ins
                 None => return Clip::Hidden(format!("it is clipped out of view by its {role}")),
             }
         }
+        own_surface |= has_own_surface(&role);
         current = match super::surface_read::element(&node, "AXParent", deadline) {
             Ok(parent) => parent,
             Err(_) => return Clip::Unknown,
