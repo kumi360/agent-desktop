@@ -65,7 +65,8 @@ function Invoke-BoundedProcess {
         [long]$MaxCaptureBytes = $script:DefaultMaxCaptureBytes,
         [System.Collections.IDictionary]$Environment,
         [string]$WorkingDirectory,
-        [Nullable[long]]$InheritLeaseHandle
+        [Nullable[long]]$InheritLeaseHandle,
+        [ref]$RetainedSessionJob
     )
 
     if ($TimeoutSeconds -le 0 -or $MaxCaptureBytes -le 0) {
@@ -219,6 +220,12 @@ function Invoke-BoundedProcess {
             try { $process.ExitCode } catch { 126 }
         }
 
+        # A session's renderer outlives the CLI. Transfer ownership only on
+        # a clean return. Every other path still closes the job here.
+        if ($null -ne $RetainedSessionJob -and $exitCode -eq 0 -and -not $terminationNote) {
+            $RetainedSessionJob.Value = $job
+            $job = [IntPtr]::Zero
+        }
         return [pscustomobject]@{
             Arguments       = @($FilePath) + $ArgumentList
             ExitCode        = $exitCode
@@ -235,7 +242,7 @@ function Invoke-BoundedProcess {
         Unregister-Event -SourceIdentifier $errSubscription.Name -ErrorAction SilentlyContinue
         Remove-Job -Id $outSubscription.Id -Force -ErrorAction SilentlyContinue
         Remove-Job -Id $errSubscription.Id -Force -ErrorAction SilentlyContinue
-        Close-NativeHandle -Handle $job
+        if ($job -ne [IntPtr]::Zero) { Close-NativeHandle -Handle $job }
         $state.StdOutDone.Dispose()
         $state.StdErrDone.Dispose()
         $process.Dispose()

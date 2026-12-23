@@ -263,11 +263,20 @@ function Invoke-GuardedAgent {
         [string[]]$ArgumentList = @(),
         [int]$TimeoutSeconds,
         [long]$MaxCaptureBytes,
-        [string]$WorkingDirectory
+        [string]$WorkingDirectory,
+        [ref]$RetainedSessionJob
     )
     $callArgs = @{ FilePath = $FilePath; ArgumentList = $ArgumentList; WorkingDirectory = $WorkingDirectory }
     if ($PSBoundParameters.ContainsKey('TimeoutSeconds')) { $callArgs.TimeoutSeconds = $TimeoutSeconds }
     if ($PSBoundParameters.ContainsKey('MaxCaptureBytes')) { $callArgs.MaxCaptureBytes = $MaxCaptureBytes }
+    if ($PSBoundParameters.ContainsKey('RetainedSessionJob')) {
+        if ($null -eq $script:DesktopLeaseHandle -or $ArgumentList.Count -lt 2 -or
+            $ArgumentList[0] -ne 'session' -or $ArgumentList[1] -ne 'start' -or
+            $null -eq $RetainedSessionJob -or $RetainedSessionJob.Value -ne [IntPtr]::Zero) {
+            throw 'Only a leased session start can transfer a job into an empty handle.'
+        }
+        $callArgs.RetainedSessionJob = $RetainedSessionJob
+    }
 
     if ($null -eq $script:DesktopLeaseHandle) {
         return Invoke-BoundedProcess @callArgs
