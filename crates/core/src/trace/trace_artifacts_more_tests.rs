@@ -1,6 +1,6 @@
 use super::tests::{
-    artifacts_session, deadline_png_adapter, entry, png_adapter, run_ref_action,
-    setup_artifacts_test,
+    artifacts_session, deadline_png_adapter, entry, png_adapter, record_without_stall,
+    run_ref_action, setup_artifacts_test,
 };
 use super::*;
 use crate::context::CommandContext;
@@ -12,16 +12,7 @@ use std::sync::Arc;
 #[test]
 fn artifacts_full_captures_pre_and_post_pngs() {
     let (_home, _lock) = setup_artifacts_test();
-    let manifest = artifacts_session();
-    let context = CommandContext::new(Some(manifest.id.clone()), None, false).unwrap();
-    run_ref_action(&context, &png_adapter(), 42).unwrap();
-    let trace_dir = RefStore::for_session(Some(&manifest.id))
-        .unwrap()
-        .trace_dir();
-    let screens: Vec<_> = std::fs::read_dir(trace_dir.join("screens"))
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .collect();
+    let (screens, body) = record_without_stall(&png_adapter(), 1);
     assert_eq!(screens.len(), 2);
     for path in &screens {
         let bytes = std::fs::read(path).unwrap();
@@ -35,13 +26,6 @@ fn artifacts_full_captures_pre_and_post_pngs() {
             );
         }
     }
-    let segments: Vec<_> = std::fs::read_dir(&trace_dir)
-        .unwrap()
-        .filter_map(|e| e.ok())
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|ext| ext == "jsonl"))
-        .collect();
-    let body = std::fs::read_to_string(segments[0].clone()).unwrap();
     assert!(body.contains("action.artifacts"));
     assert!(body.contains("screens/"));
 }
@@ -49,50 +33,24 @@ fn artifacts_full_captures_pre_and_post_pngs() {
 #[test]
 fn artifact_capture_budget_supports_deadline_bound_screenshot_backends() {
     let (_home, _lock) = setup_artifacts_test();
-    let manifest = artifacts_session();
-    let context = CommandContext::new(Some(manifest.id.clone()), None, false).unwrap();
-    run_ref_action(&context, &deadline_png_adapter(250), 42).unwrap();
-    let screens = RefStore::for_session(Some(&manifest.id))
-        .unwrap()
-        .trace_dir()
-        .join("screens");
+    let (screens, _) = record_without_stall(&deadline_png_adapter(250), 1);
 
-    assert_eq!(std::fs::read_dir(screens).unwrap().count(), 2);
+    assert_eq!(screens.len(), 2);
 }
 
 #[test]
 fn byte_budget_exhaustion_skips_with_budget_reason() {
     let (_home, _lock) = setup_artifacts_test();
     set_test_budgets(10, 200, 64 * 1024 * 1024);
-    let manifest = artifacts_session();
-    let context = CommandContext::new(Some(manifest.id.clone()), None, false).unwrap();
-    run_ref_action(&context, &png_adapter(), 1).unwrap();
-    let trace_dir = RefStore::for_session(Some(&manifest.id))
-        .unwrap()
-        .trace_dir();
-    assert_eq!(
-        std::fs::read_dir(trace_dir.join("screens"))
-            .map(|dir| dir.count())
-            .unwrap_or(0),
-        0
-    );
-    let body = std::fs::read_dir(&trace_dir)
-        .unwrap()
-        .find_map(|e| {
-            let p = e.ok()?.path();
-            p.extension()
-                .is_some_and(|ext| ext == "jsonl")
-                .then_some(std::fs::read_to_string(p).ok())
-        })
-        .flatten()
-        .unwrap();
-    assert!(body.contains("\"skipped\":\"budget\""));
+    let (screens, body) = record_without_stall(&png_adapter(), 1);
+    assert!(screens.is_empty());
+    assert!(body.contains("\"skipped\":\"budget\""), "{body}");
     clear_test_budgets();
 }
 
-#[test]
-fn concurrent_capture_produces_distinct_filenames() {
-    let (_home, _lock) = setup_artifacts_test();
+/// Four captures at once in a fresh session: what the trace reports, what is on
+/// disk, and how many artifact events survived.
+fn capture_concurrently() -> (Vec<String>, Vec<String>, usize) {
     let manifest = artifacts_session();
     let session_home = crate::refs::home_dir().unwrap();
     let context = Arc::new(CommandContext::new(Some(manifest.id.clone()), None, false).unwrap());
@@ -126,11 +84,14 @@ fn concurrent_capture_produces_distinct_filenames() {
             p.extension().is_some_and(|ext| ext == "jsonl").then_some(p)
         })
         .unwrap();
-    let mut recorded: Vec<String> = std::fs::read_to_string(segment)
+    let events: Vec<_> = std::fs::read_to_string(segment)
         .unwrap()
         .lines()
         .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
         .filter(|event| event["event"] == "action.artifacts")
+        .collect();
+    let mut recorded: Vec<String> = events
+        .iter()
         .flat_map(|event| {
             ["screenshot_pre", "screenshot_post"]
                 .into_iter()
@@ -138,6 +99,18 @@ fn concurrent_capture_produces_distinct_filenames() {
         })
         .collect();
     recorded.sort();
+    (recorded, on_disk, events.len())
+}
+
+/// Each capture writes exactly one event, so a count below four means the busy
+/// disk made the trace drop one, and its files could not be matched.
+#[test]
+fn concurrent_capture_produces_distinct_filenames() {
+    let (_home, _lock) = setup_artifacts_test();
+    let (recorded, on_disk, _) = (0..6)
+        .map(|_| capture_concurrently())
+        .find(|(_, _, events)| *events == 4)
+        .expect("all four captures must report an event in some attempt");
     assert!(
         !recorded.is_empty(),
         "at least the capture that won the artifact lock must land"

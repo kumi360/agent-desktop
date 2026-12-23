@@ -71,12 +71,15 @@ pub(super) fn entry(pid: u32) -> RefEntry {
 }
 
 pub(super) fn artifacts_session() -> crate::session::SessionManifest {
+    try_artifacts_session().unwrap()
+}
+
+fn try_artifacts_session() -> Result<crate::session::SessionManifest, crate::AppError> {
     start_session(StartSessionOptions {
         trace: SessionTraceMode::On,
         artifacts: ArtifactsMode::Full,
         ..Default::default()
     })
-    .unwrap()
 }
 
 pub(super) struct PngAdapter {
@@ -280,27 +283,9 @@ fn adapter_screenshot_error_still_succeeds_with_skip_reason() {
 fn count_budget_exhaustion_skips_with_count_budget_reason() {
     let (_home, _lock) = setup_artifacts_test();
     set_test_budgets(128 * 1024 * 1024, 1, 64 * 1024 * 1024);
-    let manifest = artifacts_session();
-    let context = CommandContext::new(Some(manifest.id.clone()), None, false).unwrap();
-    let adapter = png_adapter();
-    run_ref_action(&context, &adapter, 1).unwrap();
-    run_ref_action(&context, &adapter, 1).unwrap();
-    let trace_dir = RefStore::for_session(Some(&manifest.id))
-        .unwrap()
-        .trace_dir();
-    let count = std::fs::read_dir(trace_dir.join("screens"))
-        .map(|d| d.count())
-        .unwrap_or(0);
-    assert_eq!(count, 1);
-    let segment = std::fs::read_dir(&trace_dir)
-        .unwrap()
-        .find_map(|e| {
-            let p = e.ok()?.path();
-            p.extension().is_some_and(|ext| ext == "jsonl").then_some(p)
-        })
-        .unwrap();
-    let body = std::fs::read_to_string(segment).unwrap();
-    assert!(body.contains("\"skipped\":\"count_budget\""));
+    let (screens, body) = record_without_stall(&png_adapter(), 2);
+    assert_eq!(screens.len(), 1);
+    assert!(body.contains("\"skipped\":\"count_budget\""), "{body}");
     clear_test_budgets();
 }
 
@@ -326,3 +311,7 @@ fn symlinked_screens_dir_refuses_capture() {
 
 #[path = "trace_artifacts_outcome_tests.rs"]
 mod outcome_tests;
+
+#[path = "trace_artifacts_stall_support.rs"]
+mod stall_support;
+pub(super) use stall_support::record_without_stall;

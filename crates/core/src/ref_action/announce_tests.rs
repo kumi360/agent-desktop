@@ -200,3 +200,30 @@ fn steps_that_happen_inside_an_unnamed_control_say_where() {
     let bare = control("group", None, None);
     assert_eq!(narration(&bare, &Action::TripleClick), "Selecting the line");
 }
+
+#[test]
+fn scrolling_an_unnamed_area_does_not_read_as_scrolling_the_whole_app() {
+    for (direction, way) in [
+        (Direction::Up, "up"),
+        (Direction::Down, "down"),
+        (Direction::Left, "left"),
+        (Direction::Right, "right"),
+    ] {
+        let action = Action::Scroll(direction, 3);
+        let say = |role, name, app| narration(&control(role, name, app), &action);
+        for role in ["scrollarea", "textarea", "group"] {
+            for name in [None, Some("  ")] {
+                assert_eq!(
+                    say(role, name, Some("TextEdit")),
+                    format!("Scrolling {way} in TextEdit")
+                );
+                assert_eq!(say(role, name, None), format!("Scrolling {way}"));
+                assert_eq!(say(role, name, Some(" ")), format!("Scrolling {way}"));
+            }
+            assert_eq!(
+                say(role, Some("Bold"), Some("TextEdit")),
+                format!("Scrolling Bold {way}")
+            );
+        }
+    }
+}

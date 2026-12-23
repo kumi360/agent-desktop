@@ -104,3 +104,32 @@ fn a_step_without_its_own_narration_draws_no_stale_caption() {
         Some("Clicking Bold")
     );
 }
+
+/// A label no longer makes the whole preference unusable. Falling back to the
+/// default would turn a cursor the user had switched off back on.
+#[test]
+fn a_label_that_is_not_allowed_never_costs_the_rest_of_the_preference() {
+    let long = "word ".repeat(120);
+    for enabled in [true, false] {
+        for label in ["Inspect audio", long.as_str(), "", "\u{7}"] {
+            let home = HomeGuard::new();
+            write_preference(
+                &home,
+                &serde_json::json!({
+                    "enabled": enabled,
+                    "label": label,
+                    "style": { "accent": "#112233", "size": 2.5, "look": "arrow" },
+                }),
+            );
+
+            let config = ambient_config();
+
+            assert_eq!(config.is_enabled(), enabled, "{label:?}");
+            assert_eq!(ambient_active(), enabled, "{label:?}");
+            assert_eq!(config.label(), None, "{label:?}");
+            let json = serde_json::to_value(&config).unwrap();
+            assert_eq!(json["style"]["accent"], "#112233", "{label:?}");
+            assert_eq!(json["style"]["size"], 2.5, "{label:?}");
+        }
+    }
+}
