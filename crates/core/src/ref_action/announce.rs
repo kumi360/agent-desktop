@@ -4,7 +4,7 @@
 
 use crate::{Action, Direction, RefEntry};
 
-const MAX_NAME_CHARS: usize = 32;
+const MAX_NAME_CHARS: usize = 260;
 
 pub(super) fn narration(entry: &RefEntry, action: &Action) -> String {
     let name = element_name(entry);

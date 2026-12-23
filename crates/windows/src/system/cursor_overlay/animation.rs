@@ -37,7 +37,8 @@ impl Frames {
     }
 
     pub(crate) fn wait(&self) {
-        std::thread::sleep(self.interval);
+        let used = self.started.elapsed().as_nanos() % self.interval.as_nanos();
+        std::thread::sleep(self.interval - Duration::from_nanos(used as u64));
     }
 
     /// Waits out one interval unless a newer control is already waiting to be

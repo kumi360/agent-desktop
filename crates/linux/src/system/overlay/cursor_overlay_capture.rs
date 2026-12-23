@@ -5,6 +5,40 @@ use x11rb::rust_connection::RustConnection;
 
 use super::{connect, error, is_overlay};
 
+/// A timed caption can expire while a capture is in progress. Its XID can
+/// later belong to an unrelated window, so check ownership again on restore.
+pub(super) fn present<T>(
+    reply: Result<T, x11rb::errors::ReplyError>,
+) -> Result<Option<T>, AdapterError> {
+    use x11rb::{errors::ReplyError, protocol::ErrorKind};
+    match reply {
+        Ok(value) => Ok(Some(value)),
+        Err(ReplyError::X11Error(wire))
+            if matches!(wire.error_kind, ErrorKind::Window | ErrorKind::Drawable) =>
+        {
+            Ok(None)
+        }
+        Err(issue) => Err(error(issue)),
+    }
+}
+
+fn visible_overlay(
+    c: &RustConnection,
+    window: Window,
+    visible: bool,
+) -> Result<bool, AdapterError> {
+    let Some(attrs) = present(c.get_window_attributes(window).map_err(error)?.reply())? else {
+        return Ok(false);
+    };
+    if !attrs.override_redirect || (attrs.map_state == MapState::VIEWABLE) != visible {
+        return Ok(false);
+    }
+    let Some(geometry) = present(c.get_geometry(window).map_err(error)?.reply())? else {
+        return Ok(false);
+    };
+    is_overlay(c, window, &attrs, &geometry)
+}
+
 struct Hidden {
     connection: RustConnection,
     windows: Vec<Window>,
@@ -26,40 +60,22 @@ impl Hidden {
             .map_err(error)?
             .children
         {
-            let attributes = connection
-                .get_window_attributes(window)
-                .map_err(error)?
-                .reply()
-                .map_err(error)?;
-            if !attributes.override_redirect || attributes.map_state != MapState::VIEWABLE {
-                continue;
-            }
-            let geometry = connection
-                .get_geometry(window)
-                .map_err(error)?
-                .reply()
-                .map_err(error)?;
-            if is_overlay(connection, window, &attributes, &geometry)? {
+            if visible_overlay(connection, window, true)?
+                && present(connection.unmap_window(window).map_err(error)?.check())?.is_some()
+            {
                 hidden.windows.push(window);
-                connection
-                    .unmap_window(window)
-                    .map_err(error)?
-                    .check()
-                    .map_err(error)?;
             }
         }
         Ok(hidden)
     }
 
     fn restore(&mut self) -> Result<(), AdapterError> {
-        for window in &self.windows {
-            self.connection
-                .map_window(*window)
-                .map_err(error)?
-                .check()
-                .map_err(error)?;
+        while let Some(&window) = self.windows.last() {
+            if visible_overlay(&self.connection, window, false)? {
+                present(self.connection.map_window(window).map_err(error)?.check())?;
+            }
+            self.windows.pop();
         }
-        self.windows.clear();
         Ok(())
     }
 }
@@ -67,7 +83,9 @@ impl Hidden {
 impl Drop for Hidden {
     fn drop(&mut self) {
         for window in &self.windows {
-            let _ = self.connection.map_window(*window);
+            if visible_overlay(&self.connection, *window, false).unwrap_or(false) {
+                let _ = self.connection.map_window(*window);
+            }
         }
         let _ = self.connection.flush();
     }

@@ -17,7 +17,7 @@
 //! against transparency fringes with colour.
 
 #[cfg(target_os = "windows")]
-pub(crate) use imp::{draw_label, measure_label};
+pub(crate) use imp::{draw_label, measure_label, wrap_label};
 
 #[cfg(all(test, target_os = "windows"))]
 #[path = "text_tests.rs"]
@@ -47,8 +47,8 @@ mod imp {
     use windows_sys::Win32::Foundation::SIZE;
     use windows_sys::Win32::Graphics::Gdi::{
         ANTIALIASED_QUALITY, CLIP_DEFAULT_PRECIS, CreateCompatibleDC, CreateFontW, DEFAULT_CHARSET,
-        DEFAULT_PITCH, DT_CENTER, DT_END_ELLIPSIS, DT_SINGLELINE, DT_VCENTER, DeleteDC,
-        DeleteObject, DrawTextW, FW_SEMIBOLD, GdiFlush, GetTextExtentPoint32W, HFONT,
+        DEFAULT_PITCH, DT_CENTER, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DeleteDC, DeleteObject,
+        DrawTextW, FW_SEMIBOLD, GdiFlush, GetTextExtentExPointW, GetTextExtentPoint32W, HFONT,
         OUT_DEFAULT_PRECIS, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
     };
 
@@ -93,6 +93,65 @@ mod imp {
             DeleteDC(memory);
         }
         (measured != 0).then(|| f64::from(size.cx))
+    }
+
+    /// Measure line breaks in the same face used for the final GDI draw.
+    /// Win32 returns UTF-16 units, so a break never consumes half a surrogate.
+    pub(crate) fn wrap_label(label: &str, points: f64, width: f64) -> Option<(String, f64)> {
+        if !width.is_finite() || width < 1.0 {
+            return None;
+        }
+        let memory = unsafe { CreateCompatibleDC(std::ptr::null_mut()) };
+        if memory.is_null() {
+            return None;
+        }
+        let font = label_font(points);
+        if font.is_null() {
+            unsafe { DeleteDC(memory) };
+            return None;
+        }
+        let previous = unsafe { SelectObject(memory, font) };
+        let mut line_height = 0;
+        let text = crate::system::cursor_overlay::label::wrap(label, |line| {
+            let utf16 = line.encode_utf16().collect::<Vec<_>>();
+            let mut units = 0;
+            let mut size = SIZE { cx: 0, cy: 0 };
+            let measured = unsafe {
+                GetTextExtentExPointW(
+                    memory,
+                    utf16.as_ptr(),
+                    i32::try_from(utf16.len()).ok()?,
+                    width.floor() as i32,
+                    &mut units,
+                    std::ptr::null_mut(),
+                    &mut size,
+                )
+            };
+            if measured == 0 || units <= 0 {
+                return None;
+            }
+            line_height = line_height.max(size.cy);
+            let mut left = units as usize;
+            Some(
+                line.chars()
+                    .take_while(|ch| {
+                        if ch.len_utf16() > left {
+                            return false;
+                        }
+                        left -= ch.len_utf16();
+                        true
+                    })
+                    .count(),
+            )
+        });
+        unsafe {
+            SelectObject(memory, previous);
+            DeleteObject(font);
+            DeleteDC(memory);
+        }
+        let text = text?;
+        let height = f64::from(line_height) * text.lines().count() as f64;
+        Some((text, height))
     }
 
     fn colorref(rgb: [f64; 3]) -> u32 {
@@ -146,21 +205,24 @@ mod imp {
             SetTextColor(memory, colorref(rgb));
         }
 
-        let mut text = wide(label);
-        let mut bounds = windows_sys::Win32::Foundation::RECT {
-            left: 0,
-            top: 0,
-            right: width,
-            bottom: height,
-        };
-        unsafe {
-            DrawTextW(
-                memory,
-                text.as_mut_ptr(),
-                -1,
-                &mut bounds,
-                DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS,
-            );
+        let line_count = label.lines().count().max(1) as i32;
+        for (index, line) in label.lines().enumerate() {
+            let mut text = wide(line);
+            let mut bounds = windows_sys::Win32::Foundation::RECT {
+                left: 0,
+                top: index as i32 * height / line_count,
+                right: width,
+                bottom: (index as i32 + 1) * height / line_count,
+            };
+            unsafe {
+                DrawTextW(
+                    memory,
+                    text.as_mut_ptr(),
+                    -1,
+                    &mut bounds,
+                    DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX,
+                );
+            }
         }
 
         flush_before_reading_bits();

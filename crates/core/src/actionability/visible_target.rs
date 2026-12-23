@@ -41,6 +41,8 @@ pub(crate) struct VisibleTargetInput<'a> {
 /// action, the target is nonspatial, or the adapter cannot tell what is on
 /// screen. A target proven hidden is refused with a failed `visible` check,
 /// which the caller's scroll-into-view recovery and retry loop understand.
+/// A semantic action can proceed when a hit test cannot verify the drawn
+/// cursor's landing point. A timeout still ends the action.
 pub(crate) fn visible_target(
     input: VisibleTargetInput<'_>,
 ) -> Result<Option<VisibleTarget>, AdapterError> {
@@ -88,9 +90,6 @@ pub(crate) fn visible_target(
     if !input.presents {
         return Ok(Some(target(center(bounds), "visible")));
     }
-    // The semantic delivery does not use the pointer, so a hit test that
-    // cannot prove the landing only leaves the drawn cursor unverified; a
-    // timeout still ends the action.
     let (check, point) = match receives_events_check(
         Some(bounds),
         input.handle,

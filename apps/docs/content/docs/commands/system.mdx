@@ -122,6 +122,14 @@ agent-desktop --session "$AGENT_DESKTOP_SESSION" cursor-overlay enable [STYLE FL
 agent-desktop --session "$AGENT_DESKTOP_SESSION" cursor-overlay disable
 ```
 
+On macOS, Windows and Linux X11, the session cursor stays visible between steps. A black label announces each narrated action for 450 ms before travel. The label can reveal control names and selected options to anyone viewing the screen. Typing labels omit the text being entered. Long labels wrap. Target names are limited to 260 characters and action messages to 320. After a pause the message fades while the cursor stays in place. End the session when work finishes. Only a completed session shows a closing message.
+
+For quiet measurements set `AGENT_DESKTOP_CURSOR_QUIET=1` before starting the overlay. This hides labels and lets the cursor rest 700 ms after settling or 2.5 seconds into a pause while awaiting an effect. The cursor resumes from its last landing point. Set this flag consistently for every command in the session.
+
+For a smooth stop set `--overshoot 0 --tremor 0`. The cursor then uses the whole travel interval to reach the target. Set `AGENT_DESKTOP_REDUCE_MOTION=1` to skip travel while keeping announcements. macOS and Windows also honor their system motion preferences.
+
+Linux X11 needs PangoCairo and a system font to draw labels. Native Wayland sessions report `rendered: false`.
+
 <table>
   <thead>
     <tr><th><code>enable</code> flag</th><th>Default</th><th>Meaning</th></tr>

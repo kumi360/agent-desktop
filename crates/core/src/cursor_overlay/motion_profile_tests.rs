@@ -313,3 +313,32 @@ fn an_unvalidated_profile_falls_back_to_the_default_motion() {
         }
     }
 }
+
+#[test]
+fn a_glide_without_overshoot_uses_the_whole_interval_in_both_directions() {
+    for duration in [40, 50, 140, 280] {
+        let tuned = profile(|p| {
+            p.set_overshoot(0.0);
+            p.set_tremor(0.0);
+            p.set_travel_ms(duration, duration);
+        });
+        for direction in [1.0, -1.0] {
+            let start = point(600.0, 100.0);
+            let end = point(600.0 + direction * 500.0, 100.0);
+            let motion = CursorMotion::shaped(start.clone(), end.clone(), &tuned, 0);
+            assert_eq!(motion.duration_ms(), duration);
+            assert_eq!(motion.sample(0), start);
+            assert_eq!(motion.sample(duration), end);
+            let middle = motion.sample(duration / 2);
+            assert!((middle.x - (start.x + end.x) / 2.0).abs() < 1e-6);
+            assert!(direction * (middle.y - start.y) > 0.0);
+            let distances: Vec<_> = (0..duration)
+                .map(|t| direction * (motion.sample(t + 1).x - motion.sample(t).x))
+                .collect();
+            assert!(distances.iter().all(|&d| d > 0.0));
+            let peak = distances[distances.len() / 2];
+            assert!(distances[0] < peak * 0.01);
+            assert!(distances[distances.len() - 1] < peak * 0.01);
+        }
+    }
+}

@@ -80,7 +80,7 @@ fn run() -> Result<(), AdapterError> {
                     bridge::drag_active(),
                 )
             {
-                if session {
+                if session && !state.resting {
                     let completed = super::lifecycle::session_completed(initial.session_id());
                     super::session_flow::farewell(state.at.as_ref(), completed);
                 }
@@ -105,7 +105,7 @@ fn run() -> Result<(), AdapterError> {
                 }
                 if control.is_disable() {
                     drop(listener);
-                    if session {
+                    if session && !state.resting {
                         let completed = super::lifecycle::session_completed(initial.session_id());
                         super::session_flow::farewell(state.at.as_ref(), completed);
                     }
@@ -113,19 +113,18 @@ fn run() -> Result<(), AdapterError> {
                     let _ = stream.write_all(&[1]);
                     return Ok(());
                 }
-                if state.resting && control.is_caret_follow() {
+                if state.resting && (control.is_caret_follow() || control.is_transient()) {
                     let _ = stream.write_all(&[1]);
                     continue;
                 }
-                quiet_since = std::time::Instant::now();
                 if std::mem::take(&mut state.resting) {
                     bridge::show();
                 }
-                if state.cues.stop_thinking() {
-                    bridge::think(None);
-                }
                 let landed = state.at.clone();
                 let outcome = handle(&control, &mut state);
+                if !control.is_transient() && !control.is_caret_follow() {
+                    quiet_since = Instant::now();
+                }
                 if state.at != landed {
                     super::session_flow::remember(state.at.as_ref());
                 }
@@ -204,25 +203,23 @@ fn open(control: &CursorOverlayControl, state: &mut OverlayState) -> Result<bool
     Ok(true)
 }
 
-/// Between steps a session's cursor stays on screen and, once the agent has
-/// been quiet a moment, shows the thinking spinner. An ambient cursor lets
-/// its narration fade and then rests out of sight.
+/// Narrated sessions keep the arrow at its landing point until the session
+/// ends. Only the caption expires between steps. Quiet runs opt into rest.
 fn pass_quiet_time(state: &mut OverlayState, session: bool, quiet_for: Duration) {
-    if bridge::drag_active() {
+    if state.resting || bridge::drag_active() {
         return;
     }
-    if session {
-        if state.at.is_some() && state.cues.think_due(quiet_for) {
-            bridge::think(state.at.as_ref());
-            state.cues.start_thinking();
+    let due = if session && super::quiet() {
+        state.cues.rest_due(quiet_for)
+    } else {
+        if state.cues.narration_due(Instant::now()) {
+            state.cues.narration_faded();
+            bridge::fade_label();
         }
-        return;
-    }
-    if state.cues.narration_due(Instant::now()) {
+        !session && quiet_for.as_millis() >= u128::from(CURSOR_IDLE_REST_MS)
+    };
+    if due {
         state.cues.narration_faded();
-        bridge::fade_label();
-    }
-    if !state.resting && quiet_for.as_millis() >= u128::from(CURSOR_IDLE_REST_MS) {
         bridge::rest();
         state.resting = true;
     }

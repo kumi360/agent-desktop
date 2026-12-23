@@ -293,3 +293,6 @@ fn live_x11_default_cursor_is_the_purple_codex_dart_even_with_an_accent() {
     );
     update(&CursorOverlayControl::disable("codex-proof".into())).expect("teardown");
 }
+
+#[path = "cursor_overlay_caption_tests.rs"]
+mod captions;

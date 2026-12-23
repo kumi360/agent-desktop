@@ -8,6 +8,15 @@ pub(crate) fn resolve_stdin_text(
     command: &mut Commands,
     reader: impl Read + IsTerminal,
 ) -> Result<(), AppError> {
+    if let Commands::Click(args) = command
+        && args.ref_id == "-"
+    {
+        if reader.is_terminal() {
+            return Err(AppError::invalid_input("click - requires piped input"));
+        }
+        args.ref_id = read_click_ref(reader)?;
+        return Ok(());
+    }
     if let Some(value) = input(command) {
         if reader.is_terminal() {
             return Err(AppError::invalid_input(
@@ -17,6 +26,23 @@ pub(crate) fn resolve_stdin_text(
         *value = Some(read_text(reader)?);
     }
     Ok(())
+}
+
+fn read_click_ref(reader: impl Read) -> Result<String, AppError> {
+    const LIMIT: u64 = 256;
+    let invalid = || AppError::invalid_input("Pipe one newline-terminated snapshot ref to click -");
+    let mut raw = String::new();
+    reader
+        .take(LIMIT + 1)
+        .read_to_string(&mut raw)
+        .map_err(|_| invalid())?;
+    if raw.len() as u64 > LIMIT {
+        return Err(invalid());
+    }
+    let line = raw.strip_suffix('\n').ok_or_else(invalid)?;
+    let token = line.strip_suffix('\r').unwrap_or(line);
+    agent_desktop_core::refs::validate_ref_id(token).map_err(|_| invalid())?;
+    Ok(token.to_owned())
 }
 
 pub(crate) fn input(command: &mut Commands) -> Option<&mut Option<String>> {

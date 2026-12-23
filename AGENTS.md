@@ -203,7 +203,7 @@ remain the transitive check.
 
 ## Output contract
 
-Every command prints one envelope. `docs/json-output.md` holds the full contract.
+Commands print one envelope. The interactive `batch -` pipe prints one per request and none on clean EOF. `docs/json-output.md` holds the full contract.
 
 ```json
 { "version": "2.6", "ok": true, "command": "snapshot",

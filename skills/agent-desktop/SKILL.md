@@ -17,7 +17,7 @@ description: >
 
 # agent-desktop
 
-agent-desktop is a CLI that reads and operates desktop apps through the OS accessibility tree. Every command prints one JSON envelope (`ok`, `data` or `error`). It is a tool, not an agent: the observe, act and verify loop runs in you.
+agent-desktop is a CLI that reads and operates desktop apps through the OS accessibility tree. Commands return JSON envelopes (`ok`, `data` or `error`). The `batch -` pipe returns one envelope per request. It is a tool, not an agent: the observe, act and verify loop runs in you.
 
 ## Shell syntax
 
@@ -50,6 +50,7 @@ agent-desktop snapshot --root @s8f3k2p9:e3 -i --compact        # verify: re-read
 ## Refs
 
 - Output refs are qualified: `@<snapshot_id>:e<N>`, for example `@s8f3k2p9:e1`. Pass them to later commands as they are.
+- The CLI accepts `click -` for a ref chosen after startup. Send one qualified ref ending in LF or CRLF, then close stdin. A complete line followed by EOF commits the request. Empty input cancels with an argument error. Set a caller deadline for the pipe. The action timeout starts after input. Pass a normal ref in MCP and batches.
 - Refs are valid for one snapshot. After any UI change, re-drill the affected region or take a new snapshot.
 - Only addressable elements get refs. Static text and inert containers do not.
 - A command re-identifies the element before it acts. On macOS the ref carries the element's own address, so identical twins each keep their ref. On Windows and Linux a ref resolves only when it was the only element in the window its snapshot captured with its role, native id, name and description, counted even below a skeleton or depth cut, and exactly one live element still matches. Identical twins there have no ref path: only `--headed mouse-click --xy X,Y` can choose one, it takes the foreground, and a Linux Wayland session refuses it.

@@ -94,31 +94,35 @@ fn run() -> ExitCode {
     };
 
     init_tracing(cli.visual_debug.verbose);
-
-    let mut cmd = match cli.command.take() {
-        Some(c) => c,
-        None => {
-            return match root_command().print_help() {
-                Ok(()) => ExitCode::SUCCESS,
-                Err(write_err) => report_output_failure(write_err),
-            };
-        }
+    let Some(mut cmd) = cli.command.take() else {
+        return match root_command().print_help() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(write_err) => report_output_failure(write_err),
+        };
     };
-
     let cmd_name = cmd.name();
     if let Commands::Sandbox(args) = &cmd
         && let SandboxActionCli::Exec(exec) = &args.action
     {
         return dispatch::sandbox::run_exec(&cli, exec, cmd_name, &build_adapter());
     }
+    if let Commands::Batch(args) = &cmd
+        && args.commands_json == "-"
+    {
+        return batch::stream::run(&cli, args.timeout_ms);
+    }
+    #[cfg(target_os = "macos")]
+    if matches!(&cmd, Commands::Click(args) if args.ref_id == "-")
+        && !std::io::IsTerminal::is_terminal(&std::io::stdin())
+    {
+        agent_desktop_macos::MacOSAdapter::prepare_click();
+    }
     let stdin = cli_args::stdin::input(&mut cmd).is_some();
     if let Err(error) = cli_args::stdin::resolve_stdin_text(&mut cmd, std::io::stdin().lock()) {
         return finish(cmd_name, Err(error));
     }
-    finish(
-        cmd_name,
-        cli_args::stdin::redact_result(execute(cli, cmd), stdin),
-    )
+    let result = execute_with_deadline(&cli, cmd, None, None);
+    finish(cmd_name, cli_args::stdin::redact_result(result, stdin))
 }
 
 /// The parsed command tree: every `Commands` variant plus `mcp`, which serves them.
@@ -149,12 +153,8 @@ fn report_parse_failure(e: clap::Error) -> ExitCode {
     }
 }
 
-fn execute(cli: Cli, cmd: Commands) -> Result<serde_json::Value, AppError> {
-    execute_with_deadline(cli, cmd, None, None)
-}
-
 fn execute_with_deadline(
-    cli: Cli,
+    cli: &Cli,
     cmd: Commands,
     deadline: Option<agent_desktop_core::Deadline>,
     baseline: Option<agent_desktop_core::SignalBaseline>,
@@ -183,13 +183,13 @@ fn execute_with_deadline(
             result.map_err(pre_dispatch_error)
         }
         cmd => {
-            let wait_selector = build_wait_selector(&cli)?;
+            let wait_selector = build_wait_selector(cli)?;
             let session_id = resolve_active_session(
                 cli.identity.session.as_deref(),
                 std::env::var("AGENT_DESKTOP_SESSION").ok().as_deref(),
             )
             .map_err(pre_dispatch_error)?;
-            let context = CommandContext::new(session_id, cli.trace, cli.trace_strict)
+            let context = CommandContext::new(session_id, cli.trace.clone(), cli.trace_strict)
                 .map_err(pre_dispatch_error)?
                 .with_headed(cli.interaction.headed)
                 .with_wait_selector(wait_selector.clone());
@@ -272,8 +272,15 @@ fn execute_with_adapter(
         match deadline
             .map_or_else(agent_desktop_core::Deadline::standard, Ok)
             .map_err(AppError::from)
-            .and_then(|deadline| adapter.permission_report(deadline).map_err(AppError::from))
-        {
+            .and_then(|deadline| {
+                match &cmd {
+                    Commands::Click(_) | Commands::Type(_) if !debug.debug => {
+                        adapter.accessibility_report(deadline)
+                    }
+                    _ => adapter.permission_report(deadline),
+                }
+                .map_err(AppError::from)
+            }) {
             Ok(report) => report,
             Err(err) => return Err(pre_dispatch_error(err)),
         }

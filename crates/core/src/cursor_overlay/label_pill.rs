@@ -12,7 +12,7 @@ pub const LABEL_FONT_POINTS: f64 = 12.5;
 pub const LABEL_PILL_HEIGHT: f64 = 24.0;
 /// Space between the text and each end of the pill.
 pub const LABEL_PILL_PADDING: f64 = 10.0;
-/// The widest the pill grows; longer text is cut short with an ellipsis.
+/// The widest the pill grows; renderers can wrap longer text.
 pub const LABEL_PILL_MAX_WIDTH: f64 = 800.0;
 /// The pill's shadow: black at this opacity, offset down and blurred.
 pub const LABEL_SHADOW_OPACITY: f64 = 0.31;
@@ -54,8 +54,8 @@ impl LabelPill {
     }
 
     /// The pill cut down to at most `width`, as placing it on a narrow screen
-    /// does. It keeps its padding, so the text gets what is left and is cut
-    /// short with an ellipsis rather than running past the pill's ends.
+    /// does. It keeps its padding, so renderers can wrap the text
+    /// within the remaining space.
     pub fn within(self, width: f64) -> Self {
         if width.is_nan() || width >= self.width {
             return self;

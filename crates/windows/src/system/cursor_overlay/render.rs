@@ -4,7 +4,7 @@
 //! and draws afterwards onto the pill this composes. Keeping the composition itself free of
 //! Win32 is what lets the whole visual layer be asserted without a desktop.
 
-use agent_desktop_core::{CursorOverlayStyle, LabelPill, Point, Rect, place_label};
+use agent_desktop_core::{CursorLook, CursorOverlayStyle, LabelPill, Point, Rect, place_label};
 
 use super::raster::{self, Surface, SurfaceMapping};
 use super::{cursor_image, geometry, rounded};
@@ -42,15 +42,51 @@ pub(crate) struct Composed {
 const TEXT_VERTICAL_INSET: f64 = 2.0;
 
 pub(crate) fn compose(frame: &Frame<'_>) -> Composed {
+    compose_at(frame, super::codex::Heading::default().degrees(), 0.0, None)
+}
+
+/// Keep the offset chosen at the destination for the whole glide when it
+/// fits. Pin the card to the work area during crossings and clear the tip.
+fn card_position(frame: &Frame<'_>, size: (f64, f64), route: Option<&(Point, Point)>) -> Rect {
+    let tip = &frame.tip;
+    let area = &frame.screen;
+    let Some((from, to)) = route else {
+        return place_label(tip, size, area);
+    };
+    let mut card = place_label(to, size, area);
+    let right = area.x + area.width;
+    let bottom = area.y + area.height;
+    let gap = 30.0_f64.max(18.0 * frame.style.size());
+    let before = from.y.min(to.y) - gap - card.height >= area.y;
+    let after = from.y.max(to.y) + gap + card.height <= bottom;
+    let prefer_above = (before || card.y < to.y) && !after;
+    let above = tip.y - gap - card.height;
+    let below = tip.y + gap;
+    card.x = (card.x + tip.x - to.x).clamp(area.x, (right - card.width).max(area.x));
+    card.y = if above >= area.y && (prefer_above || below + card.height > bottom) {
+        above
+    } else {
+        below.clamp(area.y, (bottom - card.height).max(area.y))
+    };
+    card
+}
+
+pub(super) fn compose_at(
+    frame: &Frame<'_>,
+    heading: f64,
+    text_height: f64,
+    route: Option<&(Point, Point)>,
+) -> Composed {
     let scale = frame.style.size();
     let image = frame.style.image().and_then(|image| {
         let decoded = cursor_image::decoded(image)?;
         let rect = cursor_image::image_rect(&frame.tip, image, &decoded, scale);
         Some((decoded, rect))
     });
-    let label_rect = frame
-        .label
-        .map(|pill| place_label(&frame.tip, pill.size(), &frame.screen));
+    let label_rect = frame.label.map(|pill| {
+        let (width, height) = pill.size();
+        card_position(frame, (width, height.max(text_height + 8.0 * scale)), route)
+    });
     let card_bounds = label_rect
         .map(|rect| geometry::union_of(&rect, &geometry::label_shadow_rect(&rect, scale)));
     let highlighted = frame
@@ -95,7 +131,8 @@ pub(crate) fn compose(frame: &Frame<'_>) -> Composed {
             frame.style.accent_rgb(),
         );
     }
-    if frame.style.ripple() {
+    let codex = image.is_none() && frame.style.look() == CursorLook::Codex;
+    if frame.style.ripple() && !codex {
         raster::draw_ripple(
             &mut surface,
             &mapping,
@@ -109,18 +146,33 @@ pub(crate) fn compose(frame: &Frame<'_>) -> Composed {
     let text_rect = label_rect.zip(frame.label).map(|(rect, pill)| {
         let local = mapping.to_local(&rect);
         rounded::draw_label_pill(&mut surface, &local, scale);
-        let line = pill
-            .within(local.width)
-            .text_frame(local.height - TEXT_VERTICAL_INSET * 2.0 * scale);
+        let available = (local.height - TEXT_VERTICAL_INSET * 2.0 * scale).max(0.0);
+        let block = if text_height > 0.0 {
+            text_height.min(available)
+        } else {
+            available
+        };
+        let line = pill.within(local.width).text_frame(block);
         Rect {
             x: local.x + line.x,
-            y: local.y + line.y,
+            y: local.y + (local.height - block) * 0.5,
             ..line
         }
     });
 
     match &image {
         Some((decoded, rect)) => cursor_image::draw_image(&mut surface, &mapping, rect, decoded),
+        None if codex => super::codex::draw(
+            &mut surface,
+            &mapping,
+            &frame.tip,
+            heading,
+            if frame.style.ripple() {
+                frame.ripple_phase
+            } else {
+                0.0
+            },
+        ),
         None => raster::draw_glyph(
             &mut surface,
             &mapping,

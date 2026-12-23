@@ -21,9 +21,8 @@ pub struct CursorOverlayInstruction {
     narrated: bool,
 }
 
-fn narration_len(narration: Option<&str>) -> usize {
-    narration.map_or(0, |text| text.trim().chars().count())
-}
+/// Maximum Unicode scalars in an action message before the truncation mark.
+pub const MAX_CURSOR_NARRATION_CHARS: usize = 320;
 
 impl CursorOverlayInstruction {
     pub fn new(
@@ -54,9 +53,9 @@ impl CursorOverlayInstruction {
     /// "Opening TextEdit". Blank narration keeps the configured label.
     pub fn with_narration(mut self, narration: Option<&str>) -> Self {
         if let Some(text) = narration.map(str::trim).filter(|text| !text.is_empty()) {
-            const MAX_NARRATION_CHARS: usize = 48;
-            let mut text: String = text.chars().take(MAX_NARRATION_CHARS).collect();
-            if text.chars().count() < narration_len(narration) {
+            let mut chars = text.chars();
+            let mut text: String = chars.by_ref().take(MAX_CURSOR_NARRATION_CHARS).collect();
+            if chars.next().is_some() {
                 text.push('…');
             }
             self.label = Some(text);

@@ -83,3 +83,22 @@ fn saved_preference() -> Option<CursorOverlayConfig> {
 #[cfg(test)]
 #[path = "ambient_tests.rs"]
 mod tests;
+
+fn flag(name: &str) -> bool {
+    std::env::var(name).is_ok_and(|value| {
+        matches!(
+            value.trim().to_ascii_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        )
+    })
+}
+
+/// Whether the caller asks for reduced motion in addition to the OS preference.
+pub fn cursor_reduce_motion_requested() -> bool {
+    flag("AGENT_DESKTOP_REDUCE_MOTION")
+}
+
+/// Whether the caller opts out of labels and requests rest between session actions.
+pub fn cursor_quiet_requested() -> bool {
+    flag("AGENT_DESKTOP_CURSOR_QUIET")
+}

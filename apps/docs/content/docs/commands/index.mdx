@@ -4,7 +4,7 @@ navTitle: All commands
 description: All 61 agent-desktop commands by group, with a one-line description and a link to each command's reference entry.
 ---
 
-agent-desktop has 61 commands in 12 groups. Every command prints one JSON envelope with `version`, `ok`, `command`, and either `data` or `error`; [JSON output](/desktop/json-output) defines it.
+agent-desktop has 61 commands in 12 groups. Each [JSON response](/desktop/json-output) includes `version`, `ok`, `command`, and either `data` or `error`. The interactive [batch pipe](/desktop/commands/batch#interactive-pipe) returns one response per request.
 
 ```bash
 agent-desktop --help               # list every command

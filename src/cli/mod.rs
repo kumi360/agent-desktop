@@ -45,7 +45,10 @@ pub(crate) enum Commands {
         about = "Check element state (visible, enabled, checked, focused, expanded, selected)"
     )]
     Is(IsArgs),
-    #[command(about = "Click element via accessibility press action")]
+    #[command(
+        about = "Click element via accessibility press action",
+        after_help = "CLI only: click - reads one newline-terminated qualified ref from stdin, then waits for EOF before resolving it."
+    )]
     Click(RefArgs),
     #[command(about = "Physically double-click element; requires --headed")]
     DoubleClick(RefArgs),
@@ -157,7 +160,10 @@ pub(crate) enum Commands {
     Permissions(PermissionsArgs),
     #[command(about = "Show version, target architecture, and OS")]
     Version,
-    #[command(about = "Execute a bounded, sequential, non-atomic JSON command batch")]
+    #[command(
+        about = "Execute a bounded, sequential, non-atomic JSON command batch",
+        after_help = "CLI only: batch - reads one scoped window snapshot, click or type JSON object per line in a locked headless, untraced --session. Read the reply before sending the next action. Stops on error."
+    )]
     Batch(BatchArgs),
     #[command(about = "Bundled skill docs for AI agents (list, get, path)")]
     Skills(SkillsArgs),

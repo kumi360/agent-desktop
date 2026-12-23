@@ -63,6 +63,13 @@ fn classify_body(body: &str) -> SessionReading {
     }
 }
 
+/// Only a recorded session end authorizes a completion message.
+pub(crate) fn completed(raw: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(raw)
+        .ok()
+        .is_some_and(|value| value.get("ended_at").is_some_and(serde_json::Value::is_u64))
+}
+
 /// Tracks consecutive readings so one unreadable tick cannot end a live
 /// overlay.
 ///

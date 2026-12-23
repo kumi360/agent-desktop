@@ -19,7 +19,10 @@
 //! renderer could have drawn perfectly well once it was cut down, which is a
 //! rendering decision answered with an error.
 
-use agent_desktop_core::{MAX_CURSOR_LABEL_BYTES, MAX_CURSOR_LABEL_WORDS};
+use agent_desktop_core::{
+    CURSOR_ANNOUNCE_LEAD_MS, CURSOR_IDLE_REST_MS, CURSOR_THINK_DELAY_MS, CursorOverlayControl,
+    CursorPhase, MAX_CURSOR_LABEL_BYTES, MAX_CURSOR_LABEL_WORDS,
+};
 
 /// The label as the card may show it, or nothing when it says nothing.
 ///
@@ -52,6 +55,90 @@ fn within_byte_ceiling(value: &str) -> &str {
         end -= 1;
     }
     value.get(..end).unwrap_or_default()
+}
+
+/// Narrated actions have a separate scalar budget from configured agent names.
+/// Use it before adding the validated agent prefix.
+pub(crate) fn narration(label: &str) -> Option<String> {
+    let mut chars = label.trim().chars();
+    let mut value: String = chars
+        .by_ref()
+        .take(agent_desktop_core::MAX_CURSOR_NARRATION_CHARS)
+        .collect();
+    if chars.next().is_some() {
+        value.push('…');
+    }
+    normalized(&value)
+}
+
+pub(crate) fn opening(note: &str) -> Option<String> {
+    normalized(within_byte_ceiling(note.trim()))
+}
+
+fn normalized(value: &str) -> Option<String> {
+    let single = value
+        .replace('\0', " ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    (!single.is_empty()).then_some(single)
+}
+
+/// Every narrated move gets its own lead, even at the same point.
+pub(crate) fn lead_ms(control: &CursorOverlayControl, quiet: bool) -> u64 {
+    if !quiet
+        && control.is_travel()
+        && control.instruction().is_some_and(|cue| cue.is_narrated())
+        && control
+            .label()
+            .is_some_and(|value| !value.trim().is_empty())
+    {
+        CURSOR_ANNOUNCE_LEAD_MS
+    } else {
+        0
+    }
+}
+
+pub(crate) fn carries_caption(control: &CursorOverlayControl) -> bool {
+    control.instruction().is_some_and(|cue| {
+        matches!(cue.phase(), CursorPhase::Caret | CursorPhase::CaretFollow)
+            || (cue.phase() == CursorPhase::Effect && !cue.is_narrated())
+    })
+}
+
+pub(crate) fn rest_ms(session: bool, quiet: bool, settled: bool) -> Option<u64> {
+    match (session, quiet, settled) {
+        (false, _, _) => Some(CURSOR_IDLE_REST_MS),
+        (true, false, _) => None,
+        (true, true, true) => Some(CURSOR_THINK_DELAY_MS),
+        (true, true, false) => Some(2_500),
+    }
+}
+
+/// Break at words when possible. For a single long word, the native
+/// measurement gives the number of whole Unicode scalars that fit.
+pub(crate) fn wrap(label: &str, mut fit: impl FnMut(&str) -> Option<usize>) -> Option<String> {
+    let mut remaining = label.trim();
+    let mut lines = Vec::new();
+    while !remaining.is_empty() {
+        let count = fit(remaining)?;
+        if count == 0 {
+            return None;
+        }
+        let Some((index, next)) = remaining.char_indices().nth(count) else {
+            lines.push(remaining);
+            break;
+        };
+        let (prefix, _) = remaining.split_at(index);
+        let split = if next.is_whitespace() {
+            index
+        } else {
+            prefix.rfind(char::is_whitespace).unwrap_or(index)
+        };
+        lines.push(remaining[..split].trim_end());
+        remaining = remaining[split..].trim_start();
+    }
+    (!lines.is_empty()).then(|| lines.join("\n"))
 }
 
 #[cfg(test)]

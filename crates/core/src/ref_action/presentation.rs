@@ -60,7 +60,12 @@ pub(super) fn before_lease(
     holds_cursor: bool,
 ) {
     TRAVELLED_BEFORE_LEASE.set(None);
-    if !holds_cursor || request.policy.is_headed() || !context.context.cursor_overlay().is_enabled()
+    if !holds_cursor
+        || request.policy.is_headed()
+        || !context.context.cursor_overlay().is_enabled()
+        || !context
+            .adapter
+            .cursor_needs_early_travel(context.context.cursor_overlay().motion())
     {
         return;
     }

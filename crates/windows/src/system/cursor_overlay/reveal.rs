@@ -1,15 +1,7 @@
 //! Where the label card is in its appearance.
 //!
-//! A card whose text has just changed is held back until the cursor has
-//! finished travelling and then eased in. The reference reveals it after the
-//! movement rather than during it, so the eye follows the cursor to its
-//! destination and reads the caption once it arrives — a card fading in
-//! alongside a moving cursor competes with it.
-//!
-//! Kept apart from the host so the rule can be driven directly. Every
-//! transition here is reachable from a test, which the host's own paint path
-//! is not.
-
+//! Narrated actions reveal the caption before the cursor departs. A repeated
+//! label can be drawn at full opacity and still receive the full lead time.
 use super::schedule;
 use agent_desktop_core::CURSOR_LABEL_REVEAL_MS;
 use std::time::Instant;
@@ -18,8 +10,7 @@ use std::time::Instant;
 pub(crate) enum Reveal {
     /// Nothing is appearing. A card, if there is one, is drawn in full.
     Settled,
-    /// The text changed and the cursor has not arrived yet, so the card is
-    /// not drawn at all.
+    /// The text changed and the card is waiting to appear.
     Pending,
     /// Easing in since this instant.
     Playing(Instant),
@@ -35,8 +26,7 @@ impl Reveal {
         }
     }
 
-    /// Starts the ease, if a card is waiting to appear. Called once the
-    /// cursor has landed.
+    /// Starts the ease if a card is waiting to appear.
     pub(crate) fn begin(&mut self) {
         if matches!(self, Self::Pending) {
             *self = Self::Playing(Instant::now());

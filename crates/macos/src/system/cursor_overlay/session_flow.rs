@@ -54,7 +54,7 @@ pub(super) fn open(
         instruction,
         &screen,
     )?;
-    if session && instruction.label().is_some() {
+    if session && !super::quiet() && instruction.label().is_some() {
         bridge::hold(Duration::from_millis(CURSOR_INTRO_HOLD_MS));
     }
     Ok(())
@@ -76,7 +76,7 @@ pub(super) fn farewell(at: Option<&Point>, completed: bool) {
     } else {
         FAREWELL_FADE_SECONDS
     };
-    if !completed {
+    if !completed || super::quiet() {
         bridge::fade_out(fade);
         return;
     }

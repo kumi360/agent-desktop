@@ -1,6 +1,4 @@
-use agent_desktop_core::{
-    AdapterError, CursorLook, CursorOverlayControl, CursorOverlayStyle, Point as CursorPoint,
-};
+use agent_desktop_core::{AdapterError, CursorLook, CursorOverlayStyle, Point as CursorPoint};
 use x11rb::connection::Connection;
 use x11rb::protocol::shape::{ConnectionExt as _, SK, SO};
 use x11rb::protocol::xproto::*;
@@ -9,6 +7,9 @@ use x11rb::wrapper::ConnectionExt as _;
 
 use super::error;
 
+#[path = "cursor_overlay_codex.rs"]
+mod codex;
+
 pub(super) struct Overlay {
     pub(super) connection: RustConnection,
     pub(super) window: Window,
@@ -16,7 +17,7 @@ pub(super) struct Overlay {
 }
 
 impl Overlay {
-    pub(super) fn open(display: &str) -> Result<Self, AdapterError> {
+    pub(super) fn surface(display: &str) -> Result<(Self, usize), AdapterError> {
         let (connection, index) = super::connect(display)?;
         let screen = &connection.setup().roots[index];
         let argb_visual = super::visual::argb_visual(&connection, index)?;
@@ -87,54 +88,43 @@ impl Overlay {
             .map_err(error)?
             .check()
             .map_err(error)?;
-        let pointer = connection
-            .query_pointer(screen.root)
-            .map_err(error)?
-            .reply()
-            .map_err(error)?;
-        Ok(Self {
-            connection,
-            window,
-            point: CursorPoint {
-                x: f64::from(pointer.root_x),
-                y: f64::from(pointer.root_y),
+        let point = CursorPoint {
+            x: f64::from(screen.width_in_pixels) / 2.0,
+            y: f64::from(screen.height_in_pixels) / 2.0,
+        };
+        Ok((
+            Self {
+                connection,
+                window,
+                point,
             },
-        })
+            index,
+        ))
     }
 
-    pub(super) fn update(&mut self, control: &CursorOverlayControl) -> Result<(), AdapterError> {
-        let connection = &self.connection;
-        if control.is_hide() {
-            connection
-                .unmap_window(self.window)
-                .map_err(error)?
-                .check()
-                .map_err(error)?;
-            return Ok(());
-        }
-        if let Some(instruction) = control.instruction() {
-            self.point = instruction.destination().clone();
-        }
-        if let Some(style) = control.style() {
-            self.paint(style)?;
-        }
-        connection
+    pub(super) fn move_to(&self, point: &CursorPoint) -> Result<(), AdapterError> {
+        self.connection
             .configure_window(
                 self.window,
                 &ConfigureWindowAux::new()
-                    .x(self.point.x.round() as i32)
-                    .y(self.point.y.round() as i32)
+                    .x(point.x.round() as i32)
+                    .y(point.y.round() as i32)
                     .stack_mode(StackMode::ABOVE),
             )
-            .map_err(error)?
-            .check()
             .map_err(error)?;
-        connection
+        self.connection.flush().map_err(error)
+    }
+
+    pub(super) fn show(&self) -> Result<(), AdapterError> {
+        self.connection
             .map_window(self.window)
             .map_err(error)?
             .check()
-            .map_err(error)?;
-        connection
+            .map_err(error)
+    }
+
+    pub(super) fn sync(&self) -> Result<(), AdapterError> {
+        self.connection
             .get_input_focus()
             .map_err(error)?
             .reply()
@@ -142,7 +132,7 @@ impl Overlay {
         Ok(())
     }
 
-    fn paint(&self, style: &CursorOverlayStyle) -> Result<(), AdapterError> {
+    pub(super) fn paint(&self, style: &CursorOverlayStyle) -> Result<(), AdapterError> {
         if !style.images().is_empty() {
             return Err(AdapterError::not_supported("custom cursor images on X11"));
         }
@@ -273,127 +263,6 @@ impl Overlay {
         Ok(())
     }
 
-    /// Paints the codex look: a purple navigation dart with a white rim, tip up
-    /// and to the left at the window origin. Its colours are fixed, so `--accent`,
-    /// `--fill` and `--rim` never recolour it. X11 without a compositor cannot
-    /// blend alpha, so the soft glow and the heading turn stay macOS only.
-    fn paint_codex(&self, scale: f64) -> Result<(), AdapterError> {
-        let connection = &self.connection;
-        let side = (CODEX_SIDE * scale).ceil() as u16;
-        let polygon = codex_dart(scale);
-        let rim = ((CODEX_RIM + CODEX_ROUND) * 2.0 * scale).round().max(1.0) as u32;
-        let round = ((CODEX_ROUND * 2.0 * scale).round().max(1.0)) as u32;
-        let mut outline = polygon.clone();
-        outline.push(polygon[0]);
-        let pixmap = connection.generate_id().map_err(error)?;
-        connection
-            .create_pixmap(32, pixmap, self.window, side, side)
-            .map_err(error)?
-            .check()
-            .map_err(error)?;
-        let mask = connection.generate_id().map_err(error)?;
-        connection
-            .create_pixmap(1, mask, self.window, side, side)
-            .map_err(error)?
-            .check()
-            .map_err(error)?;
-        let gc = connection.generate_id().map_err(error)?;
-        connection
-            .create_gc(gc, pixmap, &CreateGCAux::new().foreground(0))
-            .map_err(error)?
-            .check()
-            .map_err(error)?;
-        let mask_gc = connection.generate_id().map_err(error)?;
-        connection
-            .create_gc(mask_gc, mask, &CreateGCAux::new().foreground(0))
-            .map_err(error)?
-            .check()
-            .map_err(error)?;
-        let all = Rectangle {
-            x: 0,
-            y: 0,
-            width: side,
-            height: side,
-        };
-        connection
-            .poly_fill_rectangle(pixmap, gc, &[all])
-            .map_err(error)?;
-        connection
-            .poly_fill_rectangle(mask, mask_gc, &[all])
-            .map_err(error)?;
-        let stroke = |drawable: Drawable, gc: Gcontext, colour: u32, width: u32| {
-            connection
-                .change_gc(
-                    gc,
-                    &ChangeGCAux::new()
-                        .foreground(colour)
-                        .line_width(width)
-                        .join_style(JoinStyle::ROUND)
-                        .cap_style(CapStyle::ROUND),
-                )
-                .map_err(error)?;
-            connection
-                .poly_line(CoordMode::ORIGIN, drawable, gc, &outline)
-                .map_err(error)?;
-            connection
-                .fill_poly(
-                    drawable,
-                    gc,
-                    PolyShape::NONCONVEX,
-                    CoordMode::ORIGIN,
-                    &polygon,
-                )
-                .map_err(error)?;
-            Ok::<(), AdapterError>(())
-        };
-        stroke(mask, mask_gc, 1, rim)?;
-        stroke(pixmap, gc, CODEX_RIM_COLOUR, rim)?;
-        stroke(pixmap, gc, CODEX_FILL_COLOUR, round)?;
-        connection
-            .configure_window(
-                self.window,
-                &ConfigureWindowAux::new()
-                    .width(u32::from(side))
-                    .height(u32::from(side)),
-            )
-            .map_err(error)?
-            .check()
-            .map_err(error)?;
-        connection
-            .change_window_attributes(
-                self.window,
-                &ChangeWindowAttributesAux::new().background_pixmap(pixmap),
-            )
-            .map_err(error)?
-            .check()
-            .map_err(error)?;
-        connection
-            .shape_mask(SO::SET, SK::BOUNDING, self.window, 0, 0, mask)
-            .map_err(error)?
-            .check()
-            .map_err(error)?;
-        connection
-            .clear_area(false, self.window, 0, 0, 0, 0)
-            .map_err(error)?
-            .check()
-            .map_err(error)?;
-        for gc in [gc, mask_gc] {
-            connection
-                .free_gc(gc)
-                .map_err(error)?
-                .check()
-                .map_err(error)?;
-        }
-        for pixmap in [pixmap, mask] {
-            connection
-                .free_pixmap(pixmap)
-                .map_err(error)?
-                .check()
-                .map_err(error)?;
-        }
-        Ok(())
-    }
-
     pub(super) fn retain(self, owner: &[u8]) -> Result<(), AdapterError> {
         let atom = self
             .connection
@@ -452,7 +321,7 @@ fn silhouette(polygon: &[Point], height: u16) -> Vec<Rectangle> {
 }
 
 /// The codex dart, matching the macOS bridge: wing 12, half apex 26 degrees,
-/// notch 0.78 of the wing depth, at the rest heading of -45 degrees.
+/// notch at 78% of the wing depth, at the rest heading of -45 degrees.
 const CODEX_WING: f64 = 12.0;
 const CODEX_HALF_APEX: f64 = 26.0;
 const CODEX_NOTCH: f64 = 0.78;

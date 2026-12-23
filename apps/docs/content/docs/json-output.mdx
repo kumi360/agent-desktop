@@ -4,7 +4,9 @@ navTitle: JSON output
 description: The response envelope every agent-desktop command prints, its omission rules, the OperationReport shape, find results, exit codes, and the contract versions from 2.1 to 2.6.
 ---
 
-Every command prints exactly one JSON envelope on a single line of standard output. Only `--help`, `--version`, and a bare `agent-desktop` print text instead. The contract version is `2.6`. Log output goes to standard error, so a parser can read standard output as one JSON value.
+Commands print one JSON envelope per line of standard output. Only `--help`, `--version`, and a bare `agent-desktop` print text instead. The contract version is `2.6`. Logs go to standard error.
+
+The interactive `batch -` pipe prints one JSON envelope per processed command. The `command` field names the inner command. Input and stream errors name `batch`. Processing stops on the first error. Closing the pipe ends the stream without a closing envelope. An empty stream exits with status 0 and prints nothing.
 
 ## Envelope
 

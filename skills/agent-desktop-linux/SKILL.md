@@ -152,7 +152,7 @@ agent-desktop cursor-overlay disable --session "$session_id"
 agent-desktop session end "$session_id"
 ```
 
-Without a session, `cursor-overlay enable` and `disable` return `INVALID_ARGS`.
+On X11, the session cursor stays visible between steps. PangoCairo and a system font let the overlay display a black label before each narrated action. Control names and selected options are visible in the label. Typing labels omit the text you enter.
 On X11, enable returns `data.rendered: true`; on Wayland it saves the setting
 and returns `data.rendered: false` without drawing an overlay.
 

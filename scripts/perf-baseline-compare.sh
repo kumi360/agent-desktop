@@ -37,12 +37,13 @@ base_sha="$(git rev-parse --short "$base_ref")"
 head_sha="$(git rev-parse --short HEAD)"
 if ! git diff --quiet HEAD; then head_sha="${head_sha}+working-tree"; fi
 [ -n "$out" ] || out="$(mktemp -d "/tmp/agent-desktop-perf-${head_sha}-vs-${base_sha}.XXXXXX")"
-mkdir -p "$out"
+# Both cursor renderers must see the real CLI name to start the overlay.
+mkdir -p "$out/head" "$out/base"
 echo "== perf compare: HEAD ${head_sha} vs base ${base_sha} -> ${out}"
 
 echo "== building HEAD release binary"
 cargo build --release -p agent-desktop >/dev/null
-head_bin="$out/head-agent-desktop"
+head_bin="$out/head/agent-desktop"
 cp "$repo/target/release/agent-desktop" "$head_bin"
 
 echo "== building base release binary (${base_sha}) in a temporary worktree"
@@ -70,7 +71,7 @@ cleanup() {
 }
 trap cleanup EXIT
 (cd "$wt" && cargo build --release -p agent-desktop >/dev/null)
-base_bin="$out/base-agent-desktop"
+base_bin="$out/base/agent-desktop"
 cp "$wt/target/release/agent-desktop" "$base_bin"
 
 if [ "$skip_fixture" -ne 1 ]; then

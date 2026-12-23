@@ -8,30 +8,26 @@
 //!
 //! A control is served in two halves. `apply` does only what has to be true
 //! before its sender is answered: the style and the caption are adopted, and
-//! a travel puts the cursor at its destination. `settle` plays what nothing
-//! waits on — the card easing in, the click flourish — after the answer has
-//! gone out and the connection has been released, so the next control is
-//! already being read while the last one is still finishing on screen.
+//! a narrated action shows its intention before moving to the destination.
+//! A click flourish runs after acknowledgement and yields to the next step.
 
 #[cfg(target_os = "windows")]
 use super::presentation::{Presentation, RestState};
 #[cfg(target_os = "windows")]
 use crate::system::cursor_overlay::{
-    animation, caret_mark::CaretMark, fade, label, monitors, render, reveal::Reveal, schedule,
-    session_state, text, topology::DisplayTopology, window::OverlayWindow,
+    animation, caret_mark::CaretMark, fade, label, monitors, render, schedule, session_state, text,
+    topology::DisplayTopology, window::OverlayWindow,
 };
 #[cfg(target_os = "windows")]
 use agent_desktop_core::{
-    CURSOR_HIGHLIGHT_HOLD_MS, CURSOR_IDLE_REST_MS, CURSOR_REST_FADE_MS, CursorMotion,
-    CursorOverlayControl, CursorPhase, LABEL_FONT_POINTS, Point, Rect,
+    CURSOR_HIGHLIGHT_HOLD_MS, CursorMotion, CursorMotionProfile, CursorOverlayControl, CursorPhase,
+    Point, Rect,
 };
 #[cfg(target_os = "windows")]
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
-/// Thirteen hops, matching the reference, which is enough that the fade
-/// reads as continuous without costing a frame per pixel row.
-#[cfg(target_os = "windows")]
-const REST_FADE_STEPS: u32 = 13;
+#[path = "surface_idle.rs"]
+mod idle;
 
 #[cfg(target_os = "windows")]
 pub(crate) struct SurfaceHost {
@@ -40,6 +36,8 @@ pub(crate) struct SurfaceHost {
     session_id: String,
     presentation: Presentation,
     rest: RestState,
+    moves: u64,
+    motion: CursorMotionProfile,
     watch: session_state::EndWatch,
     topology: DisplayTopology,
 }
@@ -56,54 +54,74 @@ impl SurfaceHost {
             presentation: Presentation::resting_at(pose),
             rest: RestState {
                 resting: false,
+                hidden: false,
+                settled: true,
                 quiet_since: Instant::now(),
+                last_check: Instant::now(),
             },
+            moves: 0,
+            motion: CursorMotionProfile::default(),
             watch: session_state::EndWatch::default(),
             topology,
         })
     }
 
-    pub(crate) fn idle_tick(&self) -> Duration {
-        Duration::from_millis(CURSOR_IDLE_REST_MS / 4)
-    }
-
-    /// Everything that must be true before the control's sender is
-    /// answered, and nothing else. A travel is here because the action
-    /// dispatches the moment its acknowledgement arrives, so the cursor
-    /// has to already be where the click will land.
+    /// The acknowledgement follows the caption lead and the full travel.
     pub(crate) fn apply(&mut self, control: &CursorOverlayControl) {
-        if self.rest.resting && control.is_caret_follow() {
+        if control.is_disable() {
+            self.finish();
             return;
         }
+        if self.rest.resting && (control.is_caret_follow() || control.is_transient()) {
+            return;
+        }
+        if control.is_hide() {
+            self.rest.hidden = true;
+            self.clear();
+            return;
+        }
+        if self.rest.hidden && !control.is_show() && !control.is_enable() {
+            return;
+        }
+        self.rest.hidden = false;
         self.rest.resting = false;
-        self.rest.quiet_since = Instant::now();
         if let Some(style) = control.style() {
             self.presentation.style = style.clone();
         }
-        self.adopt_label(control);
+        if let Some(motion) = control.motion() {
+            self.motion = motion.clone();
+        }
+        self.presentation.adopt(control);
         match control {
             CursorOverlayControl::Enable { .. } | CursorOverlayControl::Show { .. } => {
-                self.begin_reveal();
-                self.draw(0.0, None, 0.0);
-            }
-            CursorOverlayControl::Hide { .. } | CursorOverlayControl::Disable { .. } => {
-                self.clear();
+                if control.is_enable() {
+                    self.moves = 0;
+                    self.presentation.route = None;
+                }
+                if control.is_enable() && self.driven() && self.presentation.label.is_some() {
+                    self.hold_label(agent_desktop_core::CURSOR_INTRO_HOLD_MS);
+                    self.presentation.refresh_hold();
+                } else {
+                    self.presentation.reveal.begin();
+                    self.draw(0.0, None, 0.0);
+                }
             }
             CursorOverlayControl::Present { instruction, .. } => match instruction.phase() {
-                CursorPhase::Travel => {
-                    self.presentation.depart(instruction.is_pointer());
-                    self.travel(
-                        instruction.destination().clone(),
-                        instruction.target().cloned(),
-                    );
+                CursorPhase::Travel | CursorPhase::Drag => {
+                    let drag = instruction.phase() == CursorPhase::Drag;
+                    let to = if drag {
+                        instruction.drag_from().unwrap_or(instruction.destination())
+                    } else {
+                        instruction.destination()
+                    };
+                    self.presentation
+                        .depart(to, !drag && instruction.is_pointer());
+                    let lead = label::lead_ms(control, self.presentation.quiet);
+                    if lead > 0 && self.presentation.label.is_some() {
+                        self.hold_label(lead);
+                    }
+                    self.travel(to.clone(), instruction.target().cloned());
                 }
-                CursorPhase::Drag => self.take_drag_origin(
-                    instruction
-                        .drag_from()
-                        .unwrap_or_else(|| instruction.destination())
-                        .clone(),
-                    instruction.target().cloned(),
-                ),
                 phase @ (CursorPhase::Caret | CursorPhase::CaretFollow) => {
                     let accent = self.presentation.style.accent_rgb();
                     let follow = phase == CursorPhase::CaretFollow;
@@ -111,7 +129,31 @@ impl SurfaceHost {
                 }
                 CursorPhase::Effect => {}
             },
+            CursorOverlayControl::Hide { .. } | CursorOverlayControl::Disable { .. } => {}
         }
+        if !control.is_transient() && !control.is_caret_follow() {
+            self.rest.quiet_since = Instant::now();
+            self.rest.settled = !control.is_travel();
+        }
+    }
+
+    /// Start the clock at the first painted frame. A repeated action has
+    /// the same lead even if its caption needs no fresh opacity animation.
+    fn hold_label(&mut self, duration: u64) {
+        self.presentation.reveal.begin();
+        self.draw(0.0, None, 0.0);
+        let frames = animation::Frames::at(self.topology.refresh_hz());
+        while frames.elapsed_ms() < duration {
+            let revealing = self.presentation.reveal.is_playing();
+            frames.wait();
+            let turning = self.presentation.heading.settle();
+            if revealing || turning {
+                self.draw(0.0, None, 0.0);
+            } else {
+                self.window.pump();
+            }
+        }
+        self.draw(0.0, None, 0.0);
     }
 
     /// Everything nothing waits on, played after the sender has been
@@ -122,6 +164,9 @@ impl SurfaceHost {
     /// that has already been superseded, and keeps the sender of that
     /// newer control from spending its arrival budget on a busy pipe.
     pub(crate) fn settle(&mut self, control: &CursorOverlayControl, interrupt: &dyn Fn() -> bool) {
+        if self.rest.hidden || self.rest.resting {
+            return;
+        }
         match control {
             CursorOverlayControl::Enable { .. } | CursorOverlayControl::Show { .. } => {
                 self.play_reveal(None, interrupt);
@@ -145,46 +190,34 @@ impl SurfaceHost {
         }
     }
 
-    /// Travels to where a drag begins and stays there.
-    ///
-    /// The reference arms pointer tracking here, so its overlay follows
-    /// the real pointer for the length of the drag and draws a trail
-    /// behind it. This does not, and the reason is the platform's own
-    /// rule rather than an omission: a drag is physical input, headed
-    /// actions hand the pointer to the operator, and this overlay is
-    /// suppressed for the rest of a session that takes one. Standing at
-    /// the origin is the whole of what can be shown truthfully, and it is
-    /// shown before the acknowledgement because a drag is a pre-dispatch
-    /// control that its caller blocks on.
-    fn take_drag_origin(&mut self, origin: Point, target: Option<Rect>) {
-        self.presentation.depart(false);
-        self.travel(origin, target);
-    }
-
-    /// Plays the motion core computed, then leaves the cursor at its
-    /// destination. Deliberately unstoppable: this is the one loop an
-    /// action is blocked on, so giving it up for a newer control would
-    /// dispatch a click at wherever the cursor had got to.
+    /// A drag ends its visible travel at the origin. Physical input is
+    /// handled by the action adapter and never by the overlay.
     fn travel(&mut self, destination: Point, target: Option<Rect>) {
         self.caret
             .hide_when_leaving(&self.presentation.pose, &destination);
-        let motion = CursorMotion::new(self.presentation.pose.clone(), destination.clone())
-            .with_impact(false)
-            .with_ripple(false);
+        let motion = CursorMotion::shaped(
+            self.presentation.pose.clone(),
+            destination.clone(),
+            &self.motion,
+            self.moves,
+        )
+        .with_impact(false)
+        .with_ripple(false);
+        self.moves = self.moves.wrapping_add(1);
         let frames = animation::Frames::at(self.topology.refresh_hz());
         loop {
             let elapsed = frames.elapsed_ms();
-            self.presentation.pose = motion.pose(elapsed).point;
-            self.draw(0.0, target.as_ref(), 0.0);
-            if schedule::has_arrived(elapsed, motion.duration_ms()) {
+            if self.presentation.reduced || schedule::has_arrived(elapsed, motion.total_ms()) {
                 break;
             }
+            self.presentation.advance(motion.sample(elapsed));
+            self.draw(0.0, target.as_ref(), 0.0);
             frames.wait();
         }
-        self.presentation.pose = destination;
-        self.presentation.arrive();
+        self.presentation.advance(destination);
+        self.presentation.landed();
+        self.presentation.reveal.begin();
         self.draw(0.0, target.as_ref(), 0.0);
-        self.begin_reveal();
     }
 
     /// The click flourish and the outline, after dispatch has already
@@ -198,13 +231,18 @@ impl SurfaceHost {
         interrupt: &dyn Fn() -> bool,
     ) {
         self.presentation.pose = destination.clone();
-        self.begin_reveal();
+        self.presentation.reveal.begin();
+        if self.presentation.reduced {
+            self.draw(0.0, None, 0.0);
+            return;
+        }
         let motion = CursorMotion::new(destination.clone(), destination)
             .with_impact(click)
             .with_ripple(self.presentation.style.ripple());
         let frames = animation::Frames::at(self.topology.refresh_hz());
         loop {
             let elapsed = frames.elapsed_ms();
+            self.presentation.heading.settle();
             let pose = motion.pose(elapsed);
             let opacity = schedule::highlight_progress(elapsed, CURSOR_HIGHLIGHT_HOLD_MS);
             self.draw(pose.ripple, target.as_ref(), opacity);
@@ -234,11 +272,8 @@ impl SurfaceHost {
     /// strength - a card that appears to arrive complete while only its
     /// border catches up.
     ///
-    /// The two monitor lookups are not one lookup done twice. The first
-    /// asks which screen the cursor is on, to lay the card out inside its
-    /// work area; the second asks which screen the composed surface's own
-    /// corner falls on, to place the window in that monitor's physical
-    /// pixels. A card near an edge routinely straddles the two.
+    /// Measure and place the caption inside the work area of the monitor
+    /// containing the tip. The composed surface stays in physical pixels.
     fn paint(
         &self,
         ripple_phase: f64,
@@ -255,29 +290,37 @@ impl SurfaceHost {
                 height: 1080.0,
             });
         let shown = self.presentation.shown_style();
+        let layout = self.presentation.label_layout(&screen);
         let frame = render::Frame {
             tip: self.presentation.pose.clone(),
             style: &shown,
             ripple_phase,
             target: target.cloned(),
             highlight_opacity,
-            label: self.presentation.label_pill(),
+            label: layout.as_ref().map(|caption| caption.pill),
             screen,
         };
-        let mut composed = render::compose(&frame);
-        if let (Some(text_rect), Some(label)) =
-            (composed.text_rect, self.presentation.label.as_deref())
-        {
+        let mut composed = if layout.is_none() && !self.presentation.heading.turning() {
+            render::compose(&frame)
+        } else {
+            render::compose_at(
+                &frame,
+                self.presentation.heading.degrees(),
+                layout.as_ref().map_or(0.0, |caption| caption.height),
+                self.presentation.route.as_ref(),
+            )
+        };
+        if let (Some(text_rect), Some(caption)) = (composed.text_rect, layout.as_ref()) {
             text::draw_label(
                 &mut composed.surface,
                 &text_rect,
-                label,
+                &caption.lines,
                 [1.0, 1.0, 1.0],
-                LABEL_FONT_POINTS * self.presentation.style.size(),
+                caption.points,
             );
         }
         if let Some(card) = composed.card_rect {
-            fade::dim_region(&mut composed.surface, &card, self.card_opacity());
+            fade::dim_region(&mut composed.surface, &card, self.presentation.opacity());
         }
         fade::dim_surface(&mut composed.surface, overlay_opacity);
         self.window.raise();
@@ -297,79 +340,6 @@ impl SurfaceHost {
         self.caret.hide();
     }
 
-    /// One quiet tick: pump the window, re-read the display topology, and
-    /// fade the overlay away once it has been quiet long enough.
-    ///
-    /// The monitors and refresh rate are sampled when the renderer starts
-    /// and would otherwise stay fixed for its whole life, so a resolution
-    /// change, a scale change or a monitor plugged in mid-session would
-    /// leave every later frame mapped against a desktop that no longer
-    /// exists. Re-probing on the idle tick is how that is noticed: the
-    /// window procedure is a plain `DefWindowProcW` and handles no
-    /// topology message, and a message handler could not reach this state
-    /// anyway without sharing it across the callback boundary.
-    pub(crate) fn rest(&mut self) {
-        self.window.pump();
-        self.topology.reprobe();
-        if self.rest.resting {
-            return;
-        }
-        if self.rest.quiet_since.elapsed() < Duration::from_millis(CURSOR_IDLE_REST_MS) {
-            return;
-        }
-        self.fade_away();
-    }
-
-    /// Fades the whole overlay out and leaves the screen clear.
-    ///
-    /// Blocking for the length of the fade matches the reference, and the
-    /// span is short enough that a control arriving inside it waits out
-    /// the remainder rather than being lost - the next `apply` clears the
-    /// resting flag and draws at full strength, so nothing has to unwind
-    /// a half-finished fade.
-    fn fade_away(&mut self) {
-        let steps = REST_FADE_STEPS;
-        let interval = Duration::from_millis(CURSOR_REST_FADE_MS / u64::from(steps));
-        for step in 1..=steps {
-            self.paint(0.0, None, 0.0, schedule::rest_fade(step, steps));
-            std::thread::sleep(interval);
-        }
-        self.clear();
-        self.rest.resting = true;
-    }
-
-    /// Adopts the label the control carries, and only from a control that
-    /// carries one.
-    ///
-    /// `Enable` and `Present` say what the card should read; `Hide`,
-    /// `Show` and `Disable` say nothing about it, and a `Show` after a
-    /// `Hide` has to bring back the card that was there. So the label is
-    /// replaced wholesale by those two - including with nothing, which is
-    /// how a card goes away - and left alone by the rest. It used to be
-    /// assigned only when a control carried one, so the first label ever
-    /// set stayed on screen for the life of the renderer and every later
-    /// action was narrated by a stale caption. It is bounded on the way
-    /// in because this is the reading side of a pipe: what arrives has
-    /// passed the transport's frame cap and nothing else.
-    fn adopt_label(&mut self, control: &CursorOverlayControl) {
-        if !matches!(
-            control,
-            CursorOverlayControl::Enable { .. } | CursorOverlayControl::Present { .. }
-        ) {
-            return;
-        }
-        let next = self.presentation.label_from(control).and_then(label::clamp);
-        if next != self.presentation.label {
-            self.presentation.reveal = Reveal::for_label(next.as_deref());
-        }
-        self.presentation.label = next;
-    }
-
-    /// Starts the card easing in, if one is waiting to.
-    fn begin_reveal(&mut self) {
-        self.presentation.reveal.begin();
-    }
-
     /// Draws frames until the card has finished appearing. Nothing waits
     /// on this - the cursor has already arrived and the action has
     /// already been acknowledged - so a newer control takes it over.
@@ -382,17 +352,5 @@ impl SurfaceHost {
             }
         }
         self.draw(0.0, target, 0.0);
-    }
-
-    /// How far through its reveal the card is, or fully present when it
-    /// has never been revealed.
-    fn card_opacity(&self) -> f64 {
-        self.presentation.reveal.opacity()
-    }
-
-    /// True once the session has read finished twice running.
-    pub(crate) fn session_finished(&mut self) -> bool {
-        let reading = session_state::classify(session_state::read_manifest(&self.session_id));
-        self.watch.observe(reading)
     }
 }

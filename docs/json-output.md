@@ -1,6 +1,8 @@
 # JSON output contract
 
-Every command returns structured JSON:
+The interactive `batch -` pipe prints one JSON envelope per processed command. The `command` field names the inner command. Input and stream errors name `batch`. Processing stops on the first error. Closing the pipe ends the stream without a closing envelope. An empty stream exits with status 0 and prints nothing.
+
+Outside the interactive pipe, a command returns one JSON envelope.
 
 ```json
 {

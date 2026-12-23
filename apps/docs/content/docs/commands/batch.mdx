@@ -114,3 +114,19 @@ Entries run one at a time through the same dispatch as the CLI, so each entry's 
 - **Sessions.** An entry whose session ended before it starts is `not_started` with reason `session_ended`.
 
 Refs in `args` must already exist when you write the array. A `snapshot` entry inside the batch creates refs you cannot name in later entries, so take the snapshot in a separate call.
+
+## Interactive pipe
+
+For clicks and typing chosen one at a time, start one CLI process with piped standard input and output. Use an explicit active session created with `session start --no-trace`.
+
+```bash
+AGENT_DESKTOP_POLICY_LOCK=headless agent-desktop --session "$AGENT_DESKTOP_SESSION" batch - --timeout-ms 60000
+```
+
+Send one JSON object using the entry format above per line. For `snapshot`, supply both `app` and `window_id` in `args`. The pipe accepts only the window surface without a subtree root or forced Electron accessibility. A snapshot returns visible values that may contain sensitive text. For `click` and `type`, supply an `args` object with a qualified `ref_id`. A `type` entry also needs a `text` string. Encode newlines inside the text as `\n`. End each object with LF and flush the pipe. A complete line commits one request.
+
+Read one normal command envelope per line from stdout. Check `ok` and, for actions, the delivery status before sending the next line. The CLI omits returned values for typed text. It resolves the target and checks the active session and permissions for each action. It releases the interaction lease between requests.
+
+Close stdin after the last reply. The CLI stops on the first error, including an incomplete final line, and keeps previous actions in place. If a reply is missing, inspect the target before any further action. The 64-entry and 1 MiB input limits apply to the entire stream, including line endings. The wall-clock budget includes time waiting for input.
+
+The pipe requires headless policy lock. It rejects a session override, visual debug, traces and selector waits. Array batches keep their usual validation and aggregate output. Only the CLI accepts the interactive pipe.

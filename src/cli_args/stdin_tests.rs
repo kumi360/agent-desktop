@@ -1,5 +1,5 @@
 use super::read_text;
-use std::io::Cursor;
+use std::io::{Cursor, Read};
 
 #[test]
 fn stdin_text_preserves_empty_input_unicode_crlf_and_trailing_newlines() {
@@ -35,6 +35,11 @@ fn stdin_read_failures_are_generic() {
         }
     }
 
+    let line = b"@s8f3k2p9:e1\n".as_slice();
+    let error = super::read_click_ref(line.chain(Failure)).unwrap_err();
+    assert_eq!(error.code(), "INVALID_ARGS");
+    assert!(!error.to_string().contains("private marker"));
+
     let error = read_text(Failure).unwrap_err();
     assert_eq!(error.code(), "INVALID_ARGS");
     assert!(!error.to_string().contains("private marker"));
@@ -62,4 +67,43 @@ fn stdin_flags_conflict_with_other_input_sources() {
             assert!(parse(&[]).is_err());
         }
     }
+}
+
+#[test]
+fn stdin_click_reads_one_qualified_ref_through_eof() {
+    for line in ["@s8f3k2p9:e1\n", "@s8f3k2p9:e1\r\n"] {
+        assert_eq!(
+            super::read_click_ref(line.as_bytes()).unwrap(),
+            "@s8f3k2p9:e1"
+        );
+    }
+    for raw in [
+        b"".as_slice(),
+        b"\n",
+        b"@e1\n",
+        b"@s8f3k2p9:e0\n",
+        b"@s8f3k2p9:e1",
+        b"@s8f3k2p9:e1\r",
+        b" @s8f3k2p9:e1\n",
+        b"@s8f3k2p9:e1 \n",
+        b"@s8f3k2p9:e1\n\n",
+        b"@s8f3k2p9:e1\n@s8f3k2p9:e2\n",
+        b"@s8f3k2p9:e1\0\n",
+        b"@s8f3k2p9:e1\xff\n",
+    ] {
+        assert_eq!(
+            super::read_click_ref(raw).unwrap_err().code(),
+            "INVALID_ARGS"
+        );
+    }
+}
+
+#[test]
+fn stdin_click_stops_after_one_extra_byte() {
+    let mut input = Cursor::new([b'x'; 1024]);
+    assert_eq!(
+        super::read_click_ref(&mut input).unwrap_err().code(),
+        "INVALID_ARGS"
+    );
+    assert_eq!(input.position(), 257);
 }

@@ -101,24 +101,19 @@ agent-desktop cursor-overlay disable
 - **Headed actions skip the travel animation.** A `--headed` action moves the
   real cursor, so the overlay does not animate travel or the click for it. An
   enabled overlay still paints its resting cursor.
-- **It costs about 355 ms per action.** A headless `click` took 427 ms without
-  the overlay and 782 ms with it. Enabling costs about 50 ms once. A hundred
-  overlaid clicks add about 35 seconds.
+- **The label appears before a narrated action.** Allow 450 ms for the announcement before travel. The black label wraps long control names. A typing label identifies the destination and omits the text you enter.
 - **It starts at the centre of the primary monitor's work area**, not over the
   app you drive. The first frame lands shortly after `enable` returns, so poll
   for the pixels before you take a screenshot.
 - **It draws above the taskbar and other topmost shell chrome.**
-- **It ignores the "Show animations in Windows" setting.** Windows reports
-  animations off by default on a stock Windows Server host, so the explicit
-  `enable` counts as the opt-in. macOS honours Reduce Motion instead.
+- **Reduced motion.** Turning off Windows client area animations or setting `AGENT_DESKTOP_REDUCE_MOTION=1` skips travel and keeps the announcement.
 - **The label is a black pill with white Segoe UI text**, sized to the text.
   `--fill` and `--rim` colour only the cursor, not the label.
 - **The label shows only when there is something to say.** `enable` without
   `--label` greets once, and with `--image` it does not greet. After that,
   only an action that carries a description draws the label. Each `enable`
   and each action replaces the label text.
-- **It fades out after 6 s with no instruction** and comes straight back on the
-  next command.
+- **The session cursor stays visible between steps.** After a pause, its label fades. End the session when finished.
 - **The caret comes from the Text pattern.** After text entry, the agent's caret
   sits where the field's Text pattern places the insertion point, in a window
   of its own, and goes when the cursor sets off for somewhere else. A field

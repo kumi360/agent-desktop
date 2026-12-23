@@ -17,6 +17,8 @@ enum Event {
 #[derive(Default)]
 struct LeaseOrderAdapter {
     events: Mutex<Vec<Event>>,
+    still_cursor: bool,
+    resolved_after_lease: Mutex<Vec<bool>>,
 }
 
 impl ObservationOps for LeaseOrderAdapter {
@@ -25,6 +27,8 @@ impl ObservationOps for LeaseOrderAdapter {
         _entry: &RefEntry,
         _deadline: crate::Deadline,
     ) -> Result<NativeHandle, AdapterError> {
+        let leased = self.events.lock().unwrap().contains(&Event::Lease);
+        self.resolved_after_lease.lock().unwrap().push(leased);
         Ok(NativeHandle::null())
     }
 
@@ -48,6 +52,10 @@ impl InputOps for LeaseOrderAdapter {}
 
 impl SystemOps for LeaseOrderAdapter {
     crate::adapter::exact_window_focus!();
+
+    fn cursor_needs_early_travel(&self, _motion: &crate::CursorMotionProfile) -> bool {
+        !self.still_cursor
+    }
 
     fn acquire_interaction_lease(
         &self,
@@ -162,4 +170,36 @@ fn headed_travel_stays_under_the_lease_because_it_moves_the_real_pointer() {
     let events = adapter.events.lock().unwrap();
     assert_eq!(events.first(), Some(&Event::Lease));
     assert!(matches!(events.get(1), Some(Event::Travel(_))));
+}
+
+#[test]
+fn still_cursor_uses_only_the_leased_target_and_keeps_the_click_effect() {
+    let adapter = LeaseOrderAdapter {
+        still_cursor: true,
+        ..Default::default()
+    };
+    let stored = Rect {
+        x: 101.0,
+        ..live_bounds()
+    };
+
+    execute_entry_with_context(
+        &adapter,
+        &button_at(stored),
+        ActionRequest::headless(Action::Click).with_timeout_ms(Some(0)),
+        &overlay_context(),
+    )
+    .expect("click succeeds");
+
+    let center = Point { x: 11.0, y: 11.0 };
+    assert_eq!(*adapter.resolved_after_lease.lock().unwrap(), [true]);
+    assert_eq!(
+        *adapter.events.lock().unwrap(),
+        [
+            Event::Lease,
+            Event::Travel(center.clone()),
+            Event::Dispatch,
+            Event::Effect(center),
+        ]
+    );
 }

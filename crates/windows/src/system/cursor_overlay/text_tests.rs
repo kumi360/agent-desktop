@@ -127,3 +127,43 @@ fn the_label_is_centred_in_its_rectangle() {
         "{top}..{bottom}"
     );
 }
+
+#[test]
+fn every_wrapped_line_receives_visible_ink_within_its_measured_width() {
+    let full = "Starting session: Comparing Grapher templates for a geometry lesson. "
+        .chars()
+        .cycle()
+        .take(320)
+        .collect::<String>();
+    for label in [
+        "Starting session: Comparing Grapher templates for a geometry lesson",
+        &full,
+    ] {
+        assert_wrapped_ink(label);
+    }
+}
+
+fn assert_wrapped_ink(label: &str) {
+    let width = 130;
+    let (text, height) = super::wrap_label(label, 12.5, f64::from(width)).unwrap();
+    assert_eq!(text.lines().collect::<Vec<_>>().join(" "), label);
+    let lines = text.lines().count() as i32;
+    assert!(lines >= 3 && height > 24.);
+    let mut surface = opaque_card(width, height as i32);
+    let bounds = Rect {
+        x: 0.,
+        y: 0.,
+        width: f64::from(width),
+        height,
+    };
+    draw_label(&mut surface, &bounds, &text, INK, 12.5);
+    for (i, line) in text.lines().enumerate() {
+        assert!(measure_label(line, 12.5).unwrap() <= bounds.width);
+        let line = Rect {
+            y: i as f64 * height / f64::from(lines),
+            height: height / f64::from(lines),
+            ..bounds
+        };
+        assert!(pixels_differing_from_the_body(&surface, &line) > 5);
+    }
+}

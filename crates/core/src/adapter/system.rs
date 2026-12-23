@@ -13,6 +13,10 @@ pub trait SystemOps: Send + Sync {
         Err(AdapterError::not_supported("update_cursor_overlay"))
     }
 
+    fn cursor_needs_early_travel(&self, _motion: &crate::CursorMotionProfile) -> bool {
+        true
+    }
+
     fn run_cursor_overlay_child(&self) -> Option<Result<(), AdapterError>> {
         None
     }
@@ -34,6 +38,11 @@ pub trait SystemOps: Send + Sync {
             screen_recording: PermissionState::Unknown,
             automation: PermissionState::NotRequired,
         })
+    }
+
+    /// A live preflight for an action that needs only accessibility.
+    fn accessibility_report(&self, deadline: Deadline) -> Result<PermissionReport, AdapterError> {
+        self.permission_report(deadline)
     }
 
     fn unknown_accessibility_means_unsupported(&self) -> bool {

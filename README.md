@@ -38,7 +38,7 @@ agent-desktop click @s8f3k2p9:e8            # act on a ref from that snapshot
 agent-desktop snapshot --app Finder -i      # observe again to verify
 ```
 
-Each command prints one JSON envelope. A trimmed snapshot:
+Commands return a JSON envelope. The interactive `batch -` pipe returns one per request. This snapshot shows the response format.
 
 ```json
 {
@@ -74,7 +74,9 @@ Each command prints one JSON envelope. A trimmed snapshot:
   their application-owned surface and need no document window. The wait reads the whole pinned window, so overlay
   selectors share its scope. [Wait scope and results](https://agent-browser.dev/desktop/configuration#post-action-wait-flags)
   describe the selector limits.
-- `type`, `set-value`, and `clipboard-set` accept `--stdin` for piped text, keeping it out of process arguments. Run secret steps as separate commands; batch JSON text appears in process arguments.
+- Start `agent-desktop click -` while the agent chooses a target. Write one snapshot-qualified ref and a newline to the pipe, then close it. The CLI checks the target and permissions after the pipe closes. To cancel before choosing, close it without writing anything.
+- `type`, `set-value`, and `clipboard-set` accept `--stdin` for piped text, keeping it out of process arguments. Run secret steps as separate commands. A batch array supplied as an argument appears in the process list.
+- For a sequence of headless clicks and typing decisions, use the [interactive CLI pipe](apps/docs/content/docs/commands/batch.mdx#interactive-pipe). It keeps one process open and checks permissions and live targets on every action.
 - **PowerShell.** Quote every ref (`'@s8f3k2p9:e8'`), because a bare `@token` is the splatting operator.
 
 The full walkthrough is in the [quick start](https://agent-browser.dev/desktop/quick-start).

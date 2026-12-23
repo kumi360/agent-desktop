@@ -114,6 +114,10 @@ Activates an element with its primary action, such as a press or invoke.
 agent-desktop click <REF> [--timeout-ms MS]
 ```
 
+When your agent is still choosing a control, it can start `agent-desktop click -` with a pipe for standard input. Write one qualified ref, append LF or CRLF, then close the pipe. The CLI accepts up to 256 bytes including the line ending. On macOS the CLI can initialize display and Accessibility services while waiting. After EOF it checks current permissions, resolves the ref and makes the same request as `click <REF>`.
+
+Close an empty pipe to cancel before choosing. Empty input, incomplete lines, extra lines and terminal input return an argument error without clicking. Once you send a complete line, closing the pipe commits the request. Apply a caller deadline to the pipe because `--timeout-ms` only covers the action. MCP and batch callers pass the ref directly.
+
 The result is the one in [Result shape](#result-shape). A click usually ends `delivered_unverified`, because a delivered activation does not prove the app acted on it: verify by reading the UI, and check `data.surfaces`.
 
 Platform limits: semantic everywhere headless; `--headed` tries physical input first on macOS and Linux. See [macOS](/desktop/platforms/macos), [Windows](/desktop/platforms/windows), and [Linux](/desktop/platforms/linux).

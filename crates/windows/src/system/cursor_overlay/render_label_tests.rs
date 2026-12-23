@@ -114,3 +114,71 @@ fn a_label_wider_than_the_screen_keeps_its_text_inside_the_clamped_pill() {
         narrow.screen.width
     );
 }
+
+#[test]
+fn the_codex_fill_and_rim_ignore_an_agent_color_override() {
+    let mut style = CursorOverlayStyle::default();
+    style.set_accent("#00FF00".into());
+    style.set_fill("#00FF00".into());
+    let pose = frame(&style, None);
+    let composed = compose(&pose);
+    let pixels = &composed.surface.pixels;
+    assert!(pixels.contains(&0xff65_0ceb), "missing purple dart");
+    assert!(pixels.contains(&0xffff_ffff), "missing white rim");
+    assert!(!pixels.contains(&0xff00_ff00));
+    let x = (pose.tip.x - composed.origin.x) as i32;
+    let y = (pose.tip.y - composed.origin.y) as i32;
+    assert_eq!(composed.surface.pixel_at(x + 4, y + 4), Some(0xff65_0ceb));
+    let glow = composed.surface.pixel_at(x - 5, y - 5).unwrap();
+    let alpha = glow >> 24;
+    assert!((84..=88).contains(&alpha), "matching the 11.6 point glow");
+    for (shift, component) in [(16, 155), (8, 92), (0, 255)] {
+        let observed = ((glow >> shift) & 255u32) * 255 / alpha;
+        assert!(observed.abs_diff(component) <= 3);
+    }
+}
+
+#[test]
+fn a_black_tooltip_stays_clear_of_each_corner_tip_on_a_negative_origin_display() {
+    let style = CursorOverlayStyle::default();
+    for (x, y) in [(-1599., -779.), (-1., -779.), (-1599., -1.), (-1., -1.)] {
+        let mut pose = frame(&style, Some(pill(780.)));
+        pose.screen.x = -1600.;
+        pose.screen.y = -780.;
+        pose.screen.width = 1600.;
+        pose.tip = Point { x, y };
+        let destination = Point {
+            x: -1600. - x,
+            y: -780. - y,
+        };
+        let route = (pose.tip.clone(), destination);
+        let out = super::super::compose_at(&pose, 45., 45., Some(&route));
+        let text = out.text_rect.expect("caption inside the screen");
+        assert_eq!(text.height, 45.);
+        let left = out.origin.x + text.x;
+        let top = out.origin.y + text.y;
+        assert!(left >= -1600. && left + text.width <= 0.);
+        assert!(top >= -780. && top + text.height <= 0.);
+        assert!(top >= y + 30. || top + text.height <= y - 30.);
+        let center = out.surface.pixel_at(
+            (text.x + text.width / 2.) as i32,
+            (text.y + text.height / 2.) as i32,
+        );
+        assert_eq!(center, Some(0xff00_0000));
+    }
+}
+
+#[test]
+fn the_codex_dart_turns_with_travel_but_ignores_jitter_and_screen_jumps() {
+    let mut heading = super::super::super::codex::Heading::default();
+    assert_eq!(heading.degrees(), 45.0);
+    let at = Point { x: 0., y: 0. };
+    for x in [0.1, 421.] {
+        heading.follow(&at, &Point { x, y: 0. });
+        assert_eq!(heading.degrees(), 45.0);
+        assert!(!heading.turning());
+    }
+    heading.follow(&at, &Point { x: 18., y: 0. });
+    assert!(heading.turning());
+    assert!((heading.degrees() - (45. + 135. * 0.38)).abs() < 1e-9);
+}

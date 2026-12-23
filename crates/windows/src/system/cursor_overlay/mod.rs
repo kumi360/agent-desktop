@@ -15,6 +15,7 @@ pub(crate) mod animation;
 #[cfg(target_os = "windows")]
 pub(crate) mod caret_mark;
 pub(crate) mod child;
+mod codex;
 pub(crate) mod cursor_image;
 #[cfg(target_os = "windows")]
 pub(crate) mod dib;

@@ -21,6 +21,15 @@ impl SystemOps for MacOSAdapter {
         crate::system::cursor_overlay::update(control)
     }
 
+    /// A brief unlabelled glide can use the live destination resolved under
+    /// the lease. Keep longer travel and narration outside the shared lease.
+    fn cursor_needs_early_travel(&self, motion: &agent_desktop_core::CursorMotionProfile) -> bool {
+        let short = motion.travel_ms().1.saturating_add(motion.dwell_ms())
+            <= super::cursor_overlay::SHORT_GLIDE_MS;
+        !(super::cursor_overlay::reduce_motion_requested()
+            || (short && super::cursor_overlay::quiet()))
+    }
+
     fn run_cursor_overlay_child(&self) -> Option<Result<(), AdapterError>> {
         crate::system::cursor_overlay::entry_from_env()
     }
@@ -55,6 +64,10 @@ impl SystemOps for MacOSAdapter {
 
     fn permission_report(&self, deadline: Deadline) -> Result<PermissionReport, AdapterError> {
         crate::system::permissions::report(deadline)
+    }
+
+    fn accessibility_report(&self, deadline: Deadline) -> Result<PermissionReport, AdapterError> {
+        crate::system::permissions::accessibility_report(deadline)
     }
 
     fn request_permissions(

@@ -87,7 +87,10 @@ fn hollow_interior(outer: &Rect, border: f64, radius: f64) -> Rect {
 /// drawn per-pixel so its ends keep their coverage. GDI writes the text on
 /// top, so the body has to be opaque wherever the text can land.
 pub(crate) fn draw_label_pill(surface: &mut Surface, rect: &Rect, scale: f64) {
-    let radius = rect.height / 2.0;
+    let radius = rect
+        .height
+        .min(agent_desktop_core::LABEL_PILL_HEIGHT * scale)
+        / 2.0;
     let offset = agent_desktop_core::LABEL_SHADOW_OFFSET * scale;
     let blur = (agent_desktop_core::LABEL_SHADOW_BLUR * scale).max(0.5);
     let shadow = Rect {

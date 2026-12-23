@@ -2,9 +2,18 @@ use super::*;
 
 #[test]
 fn expired_permission_deadline_fails_without_native_calls() {
-    let error = report(Deadline::after(0).unwrap()).unwrap_err();
+    for probe in [report, accessibility_report] {
+        let error = probe(Deadline::after(0).unwrap()).unwrap_err();
+        assert_eq!(error.code, agent_desktop_core::ErrorCode::Timeout);
+    }
+}
 
-    assert_eq!(error.code, agent_desktop_core::ErrorCode::Timeout);
+#[test]
+fn accessibility_report_leaves_unchecked_permissions_unknown() {
+    let report = accessibility_report(Deadline::standard().unwrap()).unwrap();
+    assert_eq!(report.accessibility, accessibility_report_state());
+    assert_eq!(report.screen_recording, PermissionState::Unknown);
+    assert_eq!(report.automation, PermissionState::Unknown);
 }
 
 #[test]

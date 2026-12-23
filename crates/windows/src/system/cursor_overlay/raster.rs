@@ -222,7 +222,7 @@ pub(super) fn fill_region_outside(
     }
 }
 
-fn point_in_polygon(points: &[(f64, f64)], x: f64, y: f64) -> bool {
+pub(super) fn point_in_polygon(points: &[(f64, f64)], x: f64, y: f64) -> bool {
     let mut inside = false;
     let mut j = points.len() - 1;
     for i in 0..points.len() {
@@ -236,7 +236,7 @@ fn point_in_polygon(points: &[(f64, f64)], x: f64, y: f64) -> bool {
     inside
 }
 
-fn distance_to_polygon(points: &[(f64, f64)], x: f64, y: f64) -> f64 {
+pub(super) fn distance_to_polygon(points: &[(f64, f64)], x: f64, y: f64) -> f64 {
     let mut best = f64::MAX;
     let mut j = points.len() - 1;
     for i in 0..points.len() {

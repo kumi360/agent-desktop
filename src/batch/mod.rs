@@ -20,6 +20,7 @@ mod bounded_json;
 mod execution;
 mod preparation;
 mod result_entry;
+pub(crate) mod stream;
 
 #[cfg(test)]
 #[path = "baseline_tests.rs"]

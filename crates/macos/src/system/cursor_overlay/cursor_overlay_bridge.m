@@ -17,6 +17,7 @@ typedef struct {
     double target[4];
     double highlightSeconds;
     double leadSeconds;
+    double shortGlideSeconds;
     uint8_t flags;
 } AgentDesktopCursorRenderConfig;
 
@@ -43,6 +44,8 @@ static const CGFloat ADLabelShadowBlur = 2.5;
 static const CGFloat ADHighlightPad = 5.0;
 
 static __strong NSWindow *ADCursorWindow = nil;
+static CFTimeInterval ADPaintedAt = 0;
+static NSPoint ADPaintedTip;
 static __strong CALayer *ADPointer = nil;
 static __strong NSWindow *ADRipple = nil;
 static __strong NSWindow *ADBubbleWindow = nil;
@@ -169,7 +172,9 @@ static CALayer *ADPointerLayer(void) {
 static void ADMoveCursor(const AgentDesktopCursorFrame *frame, double mainHeight) {
     [ADCursorWindow setFrameOrigin:NSMakePoint(frame->x - ADTipX, mainHeight - frame->y - ADTipY)];
     ADOrbTrailPush(NSMakePoint(frame->x, mainHeight - frame->y));
-    ADCodexMove(NSMakePoint(frame->x, mainHeight - frame->y));
+    ADPaintedTip = NSMakePoint(frame->x, mainHeight - frame->y);
+    ADCodexMove(ADPaintedTip);
+    ADPaintedAt = CACurrentMediaTime();
 }
 
 static NSFont *ADLabelFont(void) {
@@ -197,8 +202,10 @@ static NSWindow *ADBubble(void) {
     ADBubbleText.textColor = NSColor.whiteColor;
     ADBubbleText.font = ADLabelFont();
     ADBubbleText.alignment = NSTextAlignmentCenter;
-    ADBubbleText.lineBreakMode = NSLineBreakByTruncatingTail;
-    ADBubbleText.maximumNumberOfLines = 1;
+    ADBubbleText.usesSingleLineMode = NO;
+    ADBubbleText.cell.wraps = YES;
+    ADBubbleText.lineBreakMode = NSLineBreakByWordWrapping;
+    ADBubbleText.maximumNumberOfLines = 0;
     [window.contentView addSubview:ADBubbleText];
     return window;
 }
@@ -206,23 +213,21 @@ static NSWindow *ADBubble(void) {
 /// Sizes the pill to `pill` and centres the text in it across and down, the
 /// way `LabelPill::text_frame` places it. The text field spans the padded
 /// interior, widened on each side by more than the cell's own inset so the
-/// measured text is never cut short, and centres its line itself; its height is the font's line, so
-/// the line sits at the pill's vertical middle.
-static void ADLayoutBubble(NSSize pill) {
+/// measured text is never cut short. Long messages wrap at the pill bounds.
+static CGFloat ADBubbleTextWidth(CGFloat width) {
+    return MAX(width - ADLabelPadding * 2.0, 0.0) + ADTextCellInset * 2.0;
+}
+
+static void ADLayoutBubble(NSSize pill, CGFloat line, CGFloat radius) {
     ADBubblePill.frame = CGRectMake(ADBubbleMargin, ADBubbleMargin, pill.width, pill.height);
-    ADBubblePill.cornerRadius = pill.height / 2.0;
+    ADBubblePill.cornerRadius = radius;
     CGPathRef shadow = CGPathCreateWithRoundedRect(CGRectMake(0.0, 0.0, pill.width, pill.height),
-                                                   pill.height / 2.0, pill.height / 2.0, NULL);
+                                                   radius, radius, NULL);
     ADBubblePill.shadowPath = shadow;
     CGPathRelease(shadow);
-    CGFloat line = ceil([ADBubbleText.cell cellSizeForBounds:NSMakeRect(0.0, 0.0, CGFLOAT_MAX,
-                                                                         CGFLOAT_MAX)]
-                            .height);
     ADBubbleText.frame = NSMakeRect(ADBubbleMargin + ADLabelPadding - ADTextCellInset,
                                     ADBubbleMargin + (pill.height - line) / 2.0,
-                                    MAX(pill.width - ADLabelPadding * 2.0, 0.0) +
-                                        ADTextCellInset * 2.0,
-                                    line);
+                                    ADBubbleTextWidth(pill.width), line);
     ADOrbStylePill(ADBubblePill);
 }
 
@@ -239,8 +244,28 @@ double agent_desktop_cursor_overlay_label_width(const char *label) {
     }
 }
 
+// Advance the fade from the existing idle pump. A new command can interrupt
+// it on any frame without waiting for a sleep or a completion callback.
+static CFTimeInterval ADRestStart = 0;
+static double ADRestSeconds = 0;
+void agent_desktop_cursor_overlay_hide(void);
+
+static void ADRestTick(void) {
+    if (ADRestStart == 0) return;
+    double t = (CACurrentMediaTime() - ADRestStart) / ADRestSeconds;
+    if (t >= 1.0) {
+        agent_desktop_cursor_overlay_hide();
+        ADBubbleText.stringValue = @"";
+        return;
+    }
+    double alpha = 1.0 - t * t * (3.0 - 2.0 * t);
+    ADCursorWindow.alphaValue = alpha;
+    ADBubbleWindow.alphaValue = alpha;
+}
+
 void agent_desktop_cursor_overlay_idle(void) {
     @autoreleasepool {
+        ADRestTick();
         ADDragPoll();
         ADOrbTrailTick();
         ADCodexTick();
@@ -249,7 +274,6 @@ void agent_desktop_cursor_overlay_idle(void) {
 }
 
 void agent_desktop_cursor_overlay_stop(void) {
-    ADThinkStop();
     ADOrbTrailClear();
     ADCodexReset();
     ADDragCancel();
@@ -297,14 +321,15 @@ void agent_desktop_cursor_overlay_caret_follow(bool present, double x, double y,
     }
 }
 
-void agent_desktop_cursor_overlay_fade_out(double seconds);
-
-void agent_desktop_cursor_overlay_rest(void) {
-    agent_desktop_cursor_overlay_fade_out(0.16);
+void agent_desktop_cursor_overlay_rest(double seconds) {
+    ADRestStart = CACurrentMediaTime();
+    ADRestSeconds = MAX(seconds, 0.016);
+    ADHighlightStop();
+    ADCaretStop();
+    [ADRipple orderOut:nil];
 }
 
 void agent_desktop_cursor_overlay_fade_out(double seconds) {
-    ADThinkStop();
     @autoreleasepool {
         NSApplication *app = NSApplication.sharedApplication;
         NSDate *start = NSDate.date;
@@ -330,7 +355,7 @@ void agent_desktop_cursor_overlay_fade_out(double seconds) {
 }
 
 void agent_desktop_cursor_overlay_hide(void) {
-    ADThinkStop();
+    ADRestStart = 0;
     ADOrbTrailClear();
     ADCodexReset();
     ADDragCancel();
@@ -407,6 +432,14 @@ void agent_desktop_cursor_overlay_fade_label(void) {
 }
 
 void agent_desktop_cursor_overlay_show(void) {
+    ADPaintedAt = 0;
+    if (ADRestStart != 0) {
+        [ADBubbleWindow orderOut:nil];
+        ADBubbleText.stringValue = @"";
+        ADRestStart = 0;
+    }
+    ADCursorWindow.alphaValue = 1.0;
+    ADBubbleWindow.alphaValue = 1.0;
     [ADCursorWindow orderFrontRegardless];
     if (ADBubbleText.stringValue.length > 0) {
         [ADBubbleWindow orderFrontRegardless];
@@ -444,25 +477,62 @@ void agent_desktop_cursor_overlay_hold(double seconds) {
     }
 }
 
-void agent_desktop_cursor_overlay_think(bool on, double x, double y, double width, double height,
-                                        bool reduceMotion) {
-    @autoreleasepool {
-        if (!on || ADCursorWindow == nil || !ADCursorWindow.isVisible) {
-            ADThinkStop();
-            return;
-        }
-        double mainHeight = CGDisplayBounds(CGMainDisplayID()).size.height;
-        [ADBubbleWindow orderOut:nil];
-        ADBubbleText.stringValue = @"";
-        ADThinkShow(NSMakeRect(x, mainHeight - y - height, width, height), reduceMotion);
-        ADPump(NSApplication.sharedApplication);
-    }
-}
-
 static NSRect ADTargetFrame(const AgentDesktopCursorRenderConfig *config, double mainHeight) {
     const double *target = config->target;
     return NSMakeRect(target[0] - ADHighlightPad, mainHeight - target[1] - target[3] - ADHighlightPad,
                       target[2] + ADHighlightPad * 2.0, target[3] + ADHighlightPad * 2.0);
+}
+
+// Leave the dart visible even if a wide or wrapped pill reaches a corner.
+// Choose one vertical side for the entire glide when there is room.
+static const CGFloat ADBubbleGap = 22.0;
+
+static NSRect ADBubbleOnScreen(NSRect frame, NSPoint tip, NSRect area) {
+    frame.origin.x = MAX(NSMinX(area), MIN(frame.origin.x, NSMaxX(area) - NSWidth(frame)));
+    frame.origin.y = MAX(NSMinY(area), MIN(frame.origin.y, NSMaxY(area) - NSHeight(frame)));
+    if (!NSPointInRect(tip, NSInsetRect(frame, -ADBubbleGap, -ADBubbleGap))) return frame;
+    if (tip.y + ADBubbleGap + NSHeight(frame) <= NSMaxY(area)) {
+        frame.origin.y = tip.y + ADBubbleGap;
+    } else if (tip.y - ADBubbleGap - NSHeight(frame) >= NSMinY(area)) {
+        frame.origin.y = tip.y - ADBubbleGap - NSHeight(frame);
+    } else if (tip.x + ADBubbleGap + NSWidth(frame) <= NSMaxX(area)) {
+        frame.origin.x = tip.x + ADBubbleGap;
+    } else if (tip.x - ADBubbleGap - NSWidth(frame) >= NSMinX(area)) {
+        frame.origin.x = tip.x - ADBubbleGap - NSWidth(frame);
+    }
+    return frame;
+}
+
+static NSRect ADBubbleRoute(NSRect frame, const AgentDesktopCursorFrame *frames,
+                            size_t count, double mainHeight) {
+    const AgentDesktopCursorFrame *last = &frames[count - 1];
+    NSPoint tip = NSMakePoint(last->x, mainHeight - last->y);
+    for (NSScreen *screen in NSScreen.screens) {
+        NSRect area = screen.frame;
+        if (!NSPointInRect(tip, area)) continue;
+        CGFloat low = tip.y, high = tip.y;
+        for (size_t i = 0; i < count; i++) {
+            NSPoint pt = NSMakePoint(frames[i].x, mainHeight - frames[i].y);
+            if (!NSPointInRect(pt, area)) return frame;
+            low = MIN(low, pt.y);
+            high = MAX(high, pt.y);
+        }
+        CGFloat span = ADBubbleGap + NSHeight(frame);
+        BOOL below = low - span >= NSMinY(area);
+        BOOL above = high + span <= NSMaxY(area);
+        if (below && !above) frame.origin.y = tip.y - span;
+        if (above && !below) frame.origin.y = tip.y + ADBubbleGap;
+        break;
+    }
+    return frame;
+}
+
+static NSRect ADVisibleBubble(NSRect frame, const AgentDesktopCursorFrame *pose, double mainHeight) {
+    NSPoint tip = NSMakePoint(pose->x, mainHeight - pose->y);
+    for (NSScreen *screen in NSScreen.screens) {
+        if (NSPointInRect(tip, screen.frame)) return ADBubbleOnScreen(frame, tip, screen.frame);
+    }
+    return frame;
 }
 
 static void ADHighlightTarget(const AgentDesktopCursorRenderConfig *config, double mainHeight) {
@@ -497,7 +567,6 @@ bool agent_desktop_cursor_overlay_run(const AgentDesktopCursorFrame *frames,
             }
             ADPointerImageApply(ADCursorWindow, ADPointer);
             bool pointsOnArrival = (config->flags & ADPointOnArrival) != 0;
-            ADThinkStop();
             if ((config->flags & ADFadeIn) != 0 || !ADCursorWindow.isVisible) {
                 ADFadeCursorIn(app, &frames[0], mainHeight, reduceMotion);
             }
@@ -519,11 +588,25 @@ bool agent_desktop_cursor_overlay_run(const AgentDesktopCursorFrame *frames,
             NSRect pillFrame = NSMakeRect(config->bubble[0],
                                           mainHeight - config->bubble[1] - config->bubble[3],
                                           config->bubble[2], config->bubble[3]);
-            NSRect bubbleFrame = NSInsetRect(pillFrame, -ADBubbleMargin, -ADBubbleMargin);
             if (showsBubble) {
-                ADLayoutBubble(pillFrame.size);
+                CGFloat radius = pillFrame.size.height / 2.0;
+                NSRect bounds = NSMakeRect(0, 0, ADBubbleTextWidth(pillFrame.size.width), CGFLOAT_MAX);
+                CGFloat line = ceil([ADBubbleText.cell cellSizeForBounds:bounds].height);
+                CGFloat growth = MAX(0, line + 8.0 - pillFrame.size.height);
+                if (NSMinY(pillFrame) < mainHeight - last->y) pillFrame.origin.y -= growth;
+                pillFrame.size.height += growth;
+                ADLayoutBubble(pillFrame.size, line, radius);
             }
+            NSRect bubbleFrame = NSInsetRect(pillFrame, -ADBubbleMargin, -ADBubbleMargin);
             bool followsBubble = showsBubble && !changedLabel && ADBubbleWindow.isVisible;
+            if (showsBubble) {
+                if (followsBubble && (config->flags & ADAnnounceFirst) == 0 &&
+                    NSEqualPoints(ADPaintedTip, NSMakePoint(last->x, mainHeight - last->y))) {
+                    bubbleFrame = ADBubbleWindow.frame;
+                } else {
+                    bubbleFrame = ADBubbleRoute(bubbleFrame, frames, frameCount, mainHeight);
+                }
+            }
             [ADRipple setFrameOrigin:NSMakePoint(last->x - ADRippleSize * 0.5,
                                                  mainHeight - last->y - ADRippleSize * 0.5)];
             size_t movementFrameCount = frameCount;
@@ -536,31 +619,46 @@ bool agent_desktop_cursor_overlay_run(const AgentDesktopCursorFrame *frames,
                 }
             }
             bool highlighted = (config->flags & ADHighlightCue) == 0 || reduceMotion;
-            bool announced = showsBubble && changedLabel &&
+            bool announced = showsBubble &&
                              (config->flags & ADAnnounceFirst) != 0 && config->leadSeconds > 0.0;
             if (announced) {
                 ADMoveCursor(&frames[0], mainHeight);
                 NSRect startFrame = NSOffsetRect(bubbleFrame, frames[0].x - last->x,
                                                  last->y - frames[0].y);
-                ADShowBubble(ADBubbleText, startFrame, !reduceMotion);
+                ADShowBubble(ADBubbleText, ADVisibleBubble(startFrame, &frames[0], mainHeight),
+                             changedLabel && !reduceMotion);
                 ADHold(app, config->leadSeconds);
                 followsBubble = movementFrameCount > 1;
             }
 
-            for (size_t index = 0; index < movementFrameCount; index += 1) {
+            // A short glide can use the last displayed landing as its first
+            // frame. Keep every intermediate pose, and always draw a fresh
+            // start when waking, changing images or carrying a label.
+            CFTimeInterval departure = CACurrentMediaTime();
+            bool continuing = movementFrameCount >= 3 &&
+                movementFrameCount - 1 <= ceil(config->shortGlideSeconds / config->frameSeconds) &&
+                !showsBubble && !pointsOnArrival && !playsRipple && !reduceMotion &&
+                (config->flags & ADArrowOnDeparture) != 0 && ADPaintedAt > 0 &&
+                departure - ADPaintedAt >= config->frameSeconds &&
+                (frames[0].x != last->x || frames[0].y != last->y) &&
+                NSEqualPoints(ADPaintedTip, NSMakePoint(frames[0].x, mainHeight - frames[0].y));
+            size_t first = continuing ? 1 : 0;
+            for (size_t index = first; index < movementFrameCount; index += 1) {
                 ADMoveCursor(&frames[index], mainHeight);
                 if (pointsOnArrival && frames[index].x == last->x && frames[index].y == last->y) {
                     ADPointerImageSelect(ADCursorWindow, ADPointer, true);
                     pointsOnArrival = false;
                 }
                 if (followsBubble) {
-                    [ADBubbleWindow setFrameOrigin:NSMakePoint(
-                        bubbleFrame.origin.x + frames[index].x - last->x,
-                        bubbleFrame.origin.y - frames[index].y + last->y)];
+                    NSRect along = NSOffsetRect(bubbleFrame, frames[index].x - last->x,
+                                                last->y - frames[index].y);
+                    [ADBubbleWindow setFrameOrigin:ADVisibleBubble(along, &frames[index], mainHeight).origin];
                 }
                 ADPump(app);
                 if (index + 1 < movementFrameCount) {
-                    [NSThread sleepForTimeInterval:config->frameSeconds];
+                    double next = departure + (index + 1 - first) * config->frameSeconds;
+                    double remaining = next - CACurrentMediaTime();
+                    if (remaining > 0.0) [NSThread sleepForTimeInterval:remaining];
                 }
             }
             if (playsRipple) {
@@ -575,7 +673,7 @@ bool agent_desktop_cursor_overlay_run(const AgentDesktopCursorFrame *frames,
             }
 
             if (showsBubble) {
-                ADShowBubble(ADBubbleText, bubbleFrame,
+                ADShowBubble(ADBubbleText, ADVisibleBubble(bubbleFrame, last, mainHeight),
                              changedLabel && !announced && !reduceMotion);
             } else {
                 [ADBubbleWindow orderOut:nil];

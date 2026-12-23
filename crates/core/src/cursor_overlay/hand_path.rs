@@ -79,14 +79,19 @@ impl HandPath {
         let dx = self.destination.x - self.start.x;
         let dy = self.destination.y - self.start.y;
         let distance = dx.hypot(dy);
-        let travelled = self.submovements(t);
+        let (travelled, turn) = if self.reach == 1.0 {
+            let progress = minimum_jerk(t);
+            (progress, progress)
+        } else {
+            (self.submovements(t), t.powf(0.8))
+        };
         let (normal_x, normal_y) = if distance > f64::EPSILON {
             (-dy / distance, dx / distance)
         } else {
             (0.0, 0.0)
         };
         let settle = (std::f64::consts::PI * t).sin();
-        let sideways = self.bow * (std::f64::consts::PI * t.powf(0.8)).sin()
+        let sideways = self.bow * (std::f64::consts::PI * turn).sin()
             + self.tremor_px * tremor(self.seed, t) * settle;
         Point {
             x: self.start.x + dx * travelled + normal_x * sideways,

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+* Keep the session cursor visible between actions on macOS, Windows and Linux X11. The black label previews narrated actions, wraps long names and fades during pauses. The macOS waiting spinner is gone.
+* Accept a piped target with `click -` and a sequence of headless requests with `batch -`. The interactive pipe checks the active session, permissions and target for each request.
+
 ## [1.3.1](https://github.com/vercel-labs/agent-desktop/compare/v1.3.0...v1.3.1) (2026-11-13)
 
 ### Bug Fixes

@@ -48,9 +48,41 @@ fn an_unnamed_control_is_described_by_its_kind_not_only_the_app() {
 }
 
 #[test]
-fn long_names_are_clipped_so_the_label_stays_one_calm_line() {
-    let long = entry(Some(&"x".repeat(80)), None);
-    let said = narration(&long, &Action::Click);
-    assert!(said.chars().count() <= "Clicking ".len() + 33, "{said}");
-    assert!(said.ends_with('…'));
+fn names_that_differ_only_at_the_end_keep_the_distinguishing_words() {
+    for name in [
+        "Show all available graph templates for two dimensions",
+        "Show all available graph templates for three dimensions",
+    ] {
+        let control = entry(Some(name), None);
+        assert_eq!(
+            narration(&control, &Action::Click),
+            format!("Clicking {name}")
+        );
+        assert_eq!(
+            narration(&control, &Action::Select(name.to_owned())),
+            format!("Choosing {name}")
+        );
+    }
+}
+
+#[test]
+fn long_labels_bound_the_control_name_without_splitting_unicode() {
+    let name = "界".repeat(260);
+    let label = |text: &str| narration(&entry(Some(text), None), &Action::Click);
+    assert_eq!(label(&name), format!("Clicking {name}"));
+    assert_eq!(label(&format!("{name}字")), format!("Clicking {name}…"));
+}
+
+#[test]
+fn field_narration_never_echoes_the_value_being_entered() {
+    let field = crate::adapter::minimal_ref_entry("textarea", Some("Notes"));
+    let text = "first line\nsecond line";
+    assert_eq!(
+        narration(&field, &Action::TypeText(text.into())),
+        "Typing into Notes"
+    );
+    assert_eq!(
+        narration(&field, &Action::SetValue(text.into())),
+        "Setting Notes"
+    );
 }

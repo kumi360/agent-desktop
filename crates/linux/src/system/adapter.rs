@@ -44,6 +44,10 @@ impl SystemOps for LinuxAdapter {
         crate::system::overlay::cursor_overlay::update(control)
     }
 
+    fn run_cursor_overlay_child(&self) -> Option<Result<(), AdapterError>> {
+        super::overlay::cursor_overlay::entry()
+    }
+
     fn acquire_interaction_lease(
         &self,
         deadline: Deadline,

@@ -95,7 +95,8 @@ mod imp {
                 server::Accepted::Control(control) => {
                     let control = *control;
                     let ours = control.session_id() == session_id
-                        && serves_agent(agent_id, control.agent_id(), control.is_disable());
+                        && serves_agent(agent_id, control.agent_id(), control.is_disable())
+                        && control.validate().is_ok();
                     if ours {
                         host.apply(&control);
                         if framing::is_acknowledged(&control) {

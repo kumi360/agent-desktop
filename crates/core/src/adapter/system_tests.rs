@@ -33,6 +33,7 @@ fn default_cursor_overlay_refuses_as_platform_not_supported() {
 
     assert_eq!(error.code, crate::ErrorCode::PlatformNotSupported);
     assert!(DefaultOnly.run_cursor_overlay_child().is_none());
+    assert!(DefaultOnly.cursor_needs_early_travel(config.motion()));
 }
 
 #[test]
@@ -98,4 +99,30 @@ fn default_ref_focus_window_refuses_missing_window_or_generation() {
             .code,
         crate::ErrorCode::ActionNotSupported
     );
+}
+
+#[test]
+fn default_accessibility_report_forwards_the_live_permission_check_and_deadline() {
+    struct Denied;
+
+    impl SystemOps for Denied {
+        fn permission_report(&self, deadline: Deadline) -> Result<PermissionReport, AdapterError> {
+            deadline.ensure_remaining()?;
+            Ok(PermissionReport {
+                accessibility: PermissionState::Denied {
+                    suggestion: "no access".into(),
+                },
+                ..PermissionReport::default()
+            })
+        }
+    }
+
+    let report = Denied
+        .accessibility_report(Deadline::standard().unwrap())
+        .unwrap();
+    assert!(report.accessibility_denied());
+    let error = Denied
+        .accessibility_report(Deadline::after(0).unwrap())
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Timeout);
 }

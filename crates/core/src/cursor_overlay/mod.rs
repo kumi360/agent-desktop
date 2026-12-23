@@ -21,7 +21,7 @@ mod travel_cue;
 
 pub use ambient::{
     AMBIENT_CURSOR_ID, CURSOR_ENV, ambient_active, ambient_config, cursor_env_off,
-    save_ambient_config,
+    cursor_quiet_requested, cursor_reduce_motion_requested, save_ambient_config,
 };
 pub(crate) use caret_follow::follow_caret_after_key;
 pub use config::{CursorOverlayConfig, MAX_CURSOR_LABEL_BYTES, MAX_CURSOR_LABEL_WORDS};
@@ -31,7 +31,7 @@ pub use image::{
     CursorImage, MAX_CURSOR_IMAGE_BYTES, MAX_CURSOR_IMAGE_PATH_BYTES, MAX_CURSOR_IMAGE_PIXELS,
 };
 pub use images::CursorImages;
-pub use instruction::CursorOverlayInstruction;
+pub use instruction::{CursorOverlayInstruction, MAX_CURSOR_NARRATION_CHARS};
 pub use label_pill::{
     LABEL_FONT_POINTS, LABEL_PILL_HEIGHT, LABEL_PILL_MAX_WIDTH, LABEL_PILL_PADDING,
     LABEL_SHADOW_BLUR, LABEL_SHADOW_OFFSET, LABEL_SHADOW_OPACITY, LabelPill,

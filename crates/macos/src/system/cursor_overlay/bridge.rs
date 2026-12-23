@@ -12,7 +12,6 @@ const POINT_ON_ARRIVAL: u8 = 1 << 4;
 const ARROW_ON_DEPARTURE: u8 = 1 << 5;
 const ARROW_AFTER_EFFECT: u8 = 1 << 6;
 const FADE_IN: u8 = 1 << 7;
-const THINK_PILL: (f64, f64) = (38.0, 24.0);
 const ARROW_SLOT: u8 = 0;
 const POINTER_SLOT: u8 = 1;
 
@@ -40,6 +39,7 @@ struct NativeRenderConfig {
     target: [f64; 4],
     highlight_seconds: f64,
     lead_seconds: f64,
+    short_glide_seconds: f64,
     flags: u8,
 }
 
@@ -84,19 +84,11 @@ unsafe extern "C" {
         height: f64,
     );
     fn agent_desktop_cursor_overlay_hide();
-    fn agent_desktop_cursor_overlay_rest();
+    fn agent_desktop_cursor_overlay_rest(seconds: f64);
     fn agent_desktop_cursor_overlay_show();
     fn agent_desktop_cursor_overlay_fade_label();
     fn agent_desktop_cursor_overlay_fade_out(seconds: f64);
     fn agent_desktop_cursor_overlay_hold(seconds: f64);
-    fn agent_desktop_cursor_overlay_think(
-        on: bool,
-        x: f64,
-        y: f64,
-        width: f64,
-        height: f64,
-        reduce_motion: bool,
-    );
     fn agent_desktop_cursor_overlay_stop();
 }
 
@@ -179,19 +171,8 @@ pub(super) fn screen_at(point: &Point) -> Result<(Rect, u32, bool), AdapterError
             height: output[3],
         },
         (output[4] as u32).clamp(60, 120),
-        output[5] != 0.0 || reduce_motion_requested(),
+        output[5] != 0.0 || super::reduce_motion_requested(),
     ))
-}
-
-/// `AGENT_DESKTOP_REDUCE_MOTION=1` asks for the still cursor the system
-/// Reduce Motion setting gives, without changing System Settings.
-fn reduce_motion_requested() -> bool {
-    std::env::var("AGENT_DESKTOP_REDUCE_MOTION").is_ok_and(|value| {
-        matches!(
-            value.trim().to_ascii_lowercase().as_str(),
-            "1" | "true" | "yes" | "on"
-        )
-    })
 }
 
 pub(super) fn run(
@@ -213,6 +194,7 @@ pub(super) fn run(
         .collect::<Vec<_>>();
     let label = instruction
         .label()
+        .filter(|_| !super::quiet())
         .map(|value| CString::new(value.replace('\0', " ")))
         .transpose()
         .map_err(|_| AdapterError::internal("Cursor overlay label encoding failed"))?;
@@ -241,7 +223,7 @@ pub(super) fn run(
         flags |= HIGHLIGHT;
     }
     flags |= pointer_flags(instruction);
-    if pace.announce && instruction.label().is_some() && poses.len() > 1 {
+    if pace.announce && label.is_some() {
         flags |= ANNOUNCE_FIRST;
     }
     if pace.fade_in {
@@ -256,6 +238,7 @@ pub(super) fn run(
         target: target.unwrap_or_default(),
         highlight_seconds: CURSOR_HIGHLIGHT_HOLD_MS as f64 / 1_000.0,
         lead_seconds: CURSOR_ANNOUNCE_LEAD_MS as f64 / 1_000.0,
+        short_glide_seconds: super::SHORT_GLIDE_MS as f64 / 1_000.0,
         flags,
     };
     if unsafe { agent_desktop_cursor_overlay_run(frames.as_ptr(), frames.len(), &config) } {
@@ -313,7 +296,9 @@ pub(super) fn stop() {
 }
 
 pub(super) fn rest() {
-    unsafe { agent_desktop_cursor_overlay_rest() }
+    unsafe {
+        agent_desktop_cursor_overlay_rest(agent_desktop_core::CURSOR_REST_FADE_MS as f64 / 1000.0)
+    }
 }
 
 /// Fades the cursor and its label out over `seconds`, then takes them off
@@ -334,29 +319,6 @@ pub(super) fn fade_label() {
 /// Keeps the overlay live and still for `duration`, so a note can be read.
 pub(super) fn hold(duration: std::time::Duration) {
     unsafe { agent_desktop_cursor_overlay_hold(duration.as_secs_f64()) }
-}
-
-/// Shows the small thinking spinner in the label's spot beside the cursor at
-/// `at`, or takes it away when `at` is `None`.
-pub(super) fn think(at: Option<&Point>) {
-    let Some(at) = at else {
-        unsafe { agent_desktop_cursor_overlay_think(false, 0.0, 0.0, 0.0, 0.0, false) };
-        return;
-    };
-    let Ok((screen, _, reduce_motion)) = screen_at(at) else {
-        return;
-    };
-    let spot = place_label(at, THINK_PILL, &screen);
-    unsafe {
-        agent_desktop_cursor_overlay_think(
-            true,
-            spot.x,
-            spot.y,
-            spot.width,
-            spot.height,
-            reduce_motion,
-        )
-    }
 }
 
 pub(super) fn show() {

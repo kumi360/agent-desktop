@@ -267,3 +267,18 @@ mod hardened_read {
         assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
     }
 }
+
+#[test]
+fn only_a_recorded_end_qualifies_for_the_completion_message() {
+    assert!(super::completed(r#"{"ended_at":1788312770975}"#));
+    for other in [
+        r#"{"cursor_overlay":{"enabled":false}}"#,
+        r#"{"cursor_overlay":{"enabled":true}}"#,
+        r#"{"ended_at":null}"#,
+        r#"{"ended_at":"invalid"}"#,
+        r#"{"ended_at":true}"#,
+        r#"{"ended_at":"#,
+    ] {
+        assert!(!super::completed(other), "{other}");
+    }
+}

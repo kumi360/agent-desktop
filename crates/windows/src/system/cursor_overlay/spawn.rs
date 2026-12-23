@@ -18,7 +18,7 @@ use super::transport::{self, ReachOutcome};
 
 /// Matches the arrival ceiling core already imposes on a travel, and is what
 /// a fresh renderer has to get its window up inside.
-const ENABLE_BUDGET: Duration =
+const ARRIVAL_BUDGET: Duration =
     Duration::from_millis(agent_desktop_core::CURSOR_ARRIVAL_TIMEOUT_MS);
 
 /// Teardown is allowed longer, because a caller of `disable` is waiting for
@@ -105,8 +105,10 @@ fn sweeps_retired_generations(control: &CursorOverlayControl) -> bool {
 fn budget_for(control: &CursorOverlayControl) -> Duration {
     if control.is_disable() {
         TEARDOWN_BUDGET
+    } else if control.is_enable() {
+        ARRIVAL_BUDGET + Duration::from_millis(agent_desktop_core::CURSOR_INTRO_HOLD_MS)
     } else {
-        ENABLE_BUDGET
+        ARRIVAL_BUDGET
     }
 }
 

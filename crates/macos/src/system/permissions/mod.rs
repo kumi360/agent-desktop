@@ -129,6 +129,17 @@ mod imp {
     }
 }
 
+pub(crate) fn accessibility_report(deadline: Deadline) -> Result<PermissionReport, AdapterError> {
+    deadline.ensure_remaining()?;
+    let accessibility = accessibility_report_state();
+    deadline.ensure_remaining()?;
+    Ok(PermissionReport {
+        accessibility,
+        screen_recording: PermissionState::Unknown,
+        automation: PermissionState::Unknown,
+    })
+}
+
 pub(crate) fn report(deadline: Deadline) -> Result<PermissionReport, AdapterError> {
     deadline.ensure_remaining()?;
     let report = PermissionReport {

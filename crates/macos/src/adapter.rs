@@ -1,6 +1,18 @@
 pub struct MacOSAdapter;
 
 impl MacOSAdapter {
+    /// Connects to the display and Accessibility services before a piped target
+    /// arrives. Nothing about the target, session or grant survives this call.
+    #[cfg(target_os = "macos")]
+    pub fn prepare_click() {
+        if crate::system::permissions::preflight_accessibility() {
+            let _ = core_graphics::display::CGDisplay::main().bounds();
+            let _ = crate::tree::resolve::retained::tokens_available();
+            let _system =
+                crate::tree::AXElement(unsafe { accessibility_sys::AXUIElementCreateSystemWide() });
+        }
+    }
+
     pub fn new() -> Self {
         Self
     }
