@@ -223,3 +223,60 @@ fn tear_down_forgives_only_an_adapter_without_an_overlay() {
         .expect_err("any other teardown failure must surface");
     assert_eq!(error.code(), "ACTION_FAILED");
 }
+
+fn labelled_args() -> CursorOverlayArgs {
+    let mut args = enable_args();
+    if let CursorOverlayAction::Enable(enable) = &mut args.action {
+        enable.label = Some("Inspect audio".into());
+        enable.style.accent = Some("#112233".into());
+        enable.style.look = Some(agent_desktop_core::CursorLook::Arrow);
+    }
+    args
+}
+
+fn mentions_the_label(value: &impl serde::Serialize) -> bool {
+    serde_json::to_string(value)
+        .expect("serializes")
+        .contains("Inspect audio")
+}
+
+#[test]
+fn without_a_session_a_label_is_not_saved_returned_or_drawn() {
+    let home = HomeGuard::new();
+    let context = CommandContext::new(None, None, false).expect("context");
+    let adapter = RecordingAdapter::default();
+
+    let value = dispatch(labelled_args(), &adapter, &context).expect("enable succeeds");
+
+    assert_eq!(value["scope"], "ambient");
+    assert_eq!(value["cursor_overlay"]["enabled"], true);
+    assert_eq!(value["cursor_overlay"]["style"]["accent"], "#112233");
+    assert!(!mentions_the_label(&value), "{value}");
+    let saved = std::fs::read_to_string(home.path().join("ambient-cursor.json"))
+        .expect("the preference is saved in the test home");
+    assert!(saved.contains("#112233"), "{saved}");
+    assert!(!saved.contains("label"), "{saved}");
+    let seen = adapter.seen.lock().expect("recorded controls");
+    assert_eq!(seen.len(), 1);
+    assert_ne!(seen[0].label(), Some("Inspect audio"));
+    let next = CommandContext::new(None, None, false).expect("context");
+    assert!(next.cursor_overlay().is_enabled());
+    assert_eq!(next.cursor_overlay().label(), None);
+}
+
+#[test]
+fn with_a_session_the_label_is_kept_for_that_session_only() {
+    let home = HomeGuard::new();
+    let session_id = start_session();
+    let context = CommandContext::new(Some(session_id.clone()), None, false).expect("context");
+
+    let value =
+        dispatch(labelled_args(), &RecordingAdapter::default(), &context).expect("enable succeeds");
+
+    assert_eq!(value["cursor_overlay"]["label"], "Inspect audio");
+    let next = CommandContext::new(Some(session_id), None, false).expect("context");
+    assert_eq!(next.cursor_overlay().label(), Some("Inspect audio"));
+    let ambient = CommandContext::new(None, None, false).expect("context");
+    assert_eq!(ambient.cursor_overlay().label(), None);
+    assert!(!home.path().join("ambient-cursor.json").exists());
+}

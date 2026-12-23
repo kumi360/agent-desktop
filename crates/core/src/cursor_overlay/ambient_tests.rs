@@ -39,3 +39,68 @@ fn the_ambient_id_is_a_valid_session_key_that_generated_ids_never_take() {
     crate::context::validate_session_id(AMBIENT_CURSOR_ID).unwrap();
     assert!(!crate::session::new_session_id().starts_with('_'));
 }
+
+fn write_preference(home: &HomeGuard, json: &serde_json::Value) {
+    let root = crate::session::agent_desktop_dir().unwrap();
+    assert!(root.starts_with(home.path()), "never the real home");
+    crate::session::make_state_root_private(&root).unwrap();
+    crate::refs::write_private_file(
+        &root.join(PREFERENCE_FILE),
+        &serde_json::to_vec(json).unwrap(),
+    )
+    .unwrap();
+}
+
+/// What an older version saved for `cursor-overlay enable --label` without a
+/// session: the look is the user's, the text was one task's.
+#[test]
+fn a_label_saved_by_an_older_version_is_ignored_and_its_look_still_applies() {
+    let home = HomeGuard::new();
+    write_preference(
+        &home,
+        &serde_json::json!({
+            "enabled": true,
+            "label": "Inspect audio",
+            "max_words": 9,
+            "style": { "accent": "#112233", "size": 2.5, "look": "arrow" },
+        }),
+    );
+
+    let config = ambient_config();
+
+    assert_eq!(config.label(), None);
+    assert!(config.is_enabled());
+    assert!(ambient_active());
+    assert_eq!(config.max_words(), 9);
+    let json = serde_json::to_value(&config).unwrap();
+    assert!(json.get("label").is_none(), "{json}");
+    assert_eq!(json["style"]["accent"], "#112233");
+    assert_eq!(json["style"]["size"], 2.5);
+}
+
+#[test]
+fn a_step_without_its_own_narration_draws_no_stale_caption() {
+    let home = HomeGuard::new();
+    write_preference(
+        &home,
+        &serde_json::json!({ "enabled": true, "label": "Inspect audio" }),
+    );
+    let context = crate::CommandContext::new(None, None, false).unwrap();
+    let drawn = |narration| {
+        crate::cursor_overlay::CursorOverlayInstruction::new(
+            crate::Point { x: 1.0, y: 1.0 },
+            context.cursor_overlay(),
+            false,
+        )
+        .unwrap()
+        .with_narration(narration)
+        .label()
+        .map(str::to_owned)
+    };
+    assert_eq!(drawn(None), None);
+    assert_eq!(drawn(Some("  ")), None);
+    assert_eq!(
+        drawn(Some("Clicking Bold")).as_deref(),
+        Some("Clicking Bold")
+    );
+}
