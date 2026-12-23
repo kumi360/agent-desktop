@@ -160,3 +160,7 @@ fn read_error(attribute: &str, error: i32) -> AdapterError {
     )
     .with_details(serde_json::json!({ "attribute": attribute, "ax_error": error }))
 }
+
+#[cfg(test)]
+#[path = "scroll_read_tests.rs"]
+mod tests;
