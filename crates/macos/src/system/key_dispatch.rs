@@ -1,10 +1,10 @@
 use agent_desktop_core::{
     ActionResult, ActionStep, AdapterError, Deadline, DeliverySemantics, ErrorCode,
-    InteractionPolicy, KeyCombo, ProcessIdentity, StepMechanism,
+    InteractionPolicy, KeyCombo, Modifier, ProcessIdentity, StepMechanism,
 };
 use std::time::{Duration, Instant};
 
-use crate::tree::AXElement;
+use crate::{system::background_activation::BackgroundActivation, tree::AXElement};
 
 #[path = "key_dispatch_menu.rs"]
 mod menu;
@@ -54,6 +54,11 @@ fn press_for_app(
         crate::system::focus::verify_app_focused(pid, deadline)?;
     }
     crate::system::process::process_identity::require_core(&process)?;
+    let _activation = if needs_active_app(combo, policy) {
+        BackgroundActivation::begin(identity, deadline)?
+    } else {
+        None
+    };
     require_focused_element(&app, policy, deadline)?;
     crate::system::process::process_identity::require_core(&process)?;
     crate::input::keyboard::synthesize_key(combo, Some(pid), deadline)?;
@@ -96,6 +101,17 @@ fn try_simple_key_action(
 
 fn uses_menu_shortcut(combo: &KeyCombo, policy: InteractionPolicy) -> bool {
     policy.allow_focus_steal && !combo.modifiers.is_empty()
+}
+
+/// A command or control shortcut is resolved by the app's menus, which ignore
+/// it while the app is inactive. Plain keys go to the focused element and need
+/// nothing more.
+fn needs_active_app(combo: &KeyCombo, policy: InteractionPolicy) -> bool {
+    !policy.allow_focus_steal
+        && combo
+            .modifiers
+            .iter()
+            .any(|modifier| matches!(modifier, Modifier::Meta | Modifier::Ctrl))
 }
 
 fn simple_key_action(combo: &KeyCombo) -> Option<&'static str> {

@@ -189,7 +189,7 @@ fn build_report_with_requirement(
         });
     }
     if requirements.enabled {
-        checks.push(gates::enabled(evidence));
+        checks.push(gates::enabled(evidence, without_pointer));
     }
     if requirements.editable {
         checks.push(gates::editable(evidence, &request.action));

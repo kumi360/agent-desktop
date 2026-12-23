@@ -57,7 +57,39 @@ agent-desktop snapshot --app "TextEdit" --surface sheet -i
 
 - `find --surface menubar` returns one ref instead of the whole menu bar.
 - To walk a menu by hand: click the menu bar item, `wait --menu`, `snapshot --surface menu -i`, click the item, `wait --menu-closed`.
-- A headless `press` never runs a menu item. Find the item and `click` it instead.
+- On macOS a headless `press` runs a menu shortcut such as `cmd+s` without bringing the app forward. On Windows and Linux, find the item and `click` it instead.
+
+## Several steps in one call
+
+A round trip costs more than an action. When one snapshot already gives you every ref you need, send the steps as one `batch`:
+
+```bash
+agent-desktop batch '[
+  {"command":"set-value","args":{"ref_id":"@s8f3k2p9:e3","value":"Ada"}},
+  {"command":"set-value","args":{"ref_id":"@s8f3k2p9:e4","value":"ada@example.com"}},
+  {"command":"check","args":{"ref_id":"@s8f3k2p9:e6"}},
+  {"command":"snapshot","args":{"app":"App","interactive_only":true}}
+]' --stop-on-error
+```
+
+- Always pass `--stop-on-error`, and end with the `snapshot` or `get` that shows the result.
+- Put a step that can open a dialog, open a menu or replace the view last. Later refs were read before that change.
+- Read `data.surfaces` on the last action before you send the next batch.
+
+## Save a document in the background (macOS)
+
+```bash
+agent-desktop press cmd+s --app "TextEdit"
+agent-desktop find --app "TextEdit" --surface sheet --role textfield --name "Save As:"
+agent-desktop set-value @s8f3k2p9:e1 "report"
+agent-desktop find --app "TextEdit" --surface sheet --role button --name "Save" --exact --first
+agent-desktop click @s4d7m1q2:e1
+agent-desktop list-windows --app "TextEdit"
+```
+
+- A document that already has a file saves at once and opens no sheet. Check the file or the window title.
+- The name field takes a file name, not a path. The document is saved in the folder the sheet shows.
+- `press` reports `delivered_unverified`. An open sheet, a new title or a changed file is the proof.
 
 ## Dialogs, sheets and alerts
 

@@ -19,6 +19,32 @@ pub(crate) fn is_native_menu(
     )
 }
 
+/// Whether a greyed out element is a menu item whose state cannot be trusted.
+/// AppKit validates menu items only while the app is active, so in a background
+/// app they read as disabled whatever the app could do.
+pub(crate) fn disabled_state_is_stale(
+    element: &AXElement,
+    deadline: Deadline,
+) -> Result<bool, AdapterError> {
+    let Some(identity) = owning_process(element, deadline)? else {
+        return Ok(false);
+    };
+    Ok(
+        !crate::system::background_activation::believes_active(identity.pid(), deadline)?
+            && is_native_menu(element, deadline)?,
+    )
+}
+
+pub(crate) fn owning_process(
+    element: &AXElement,
+    deadline: Deadline,
+) -> Result<Option<crate::system::process::process_identity::ProcessIdentity>, AdapterError> {
+    match crate::tree::properties::ax_ipc::pid(element, deadline) {
+        Ok(pid) => crate::system::process::process_identity::ProcessIdentity::capture(pid),
+        Err(_) => Ok(None),
+    }
+}
+
 fn classify<T: Clone>(
     mut element: T,
     deadline: Deadline,

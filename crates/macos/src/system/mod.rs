@@ -1,6 +1,7 @@
 mod adapter;
 pub(crate) mod app;
 pub(crate) mod appkit_bridge;
+pub(crate) mod background_activation;
 pub(crate) mod cocoa_runtime;
 pub(crate) mod cursor_overlay;
 pub(crate) mod display;

@@ -131,8 +131,18 @@ pub(super) fn stability(
     check
 }
 
-pub(super) fn enabled(evidence: &ActionabilityEvidence) -> ActionabilityCheck {
+/// A menu item of a background app has no trustworthy enabled state until the
+/// app is told it is active, which the semantic press does before it checks.
+pub(super) fn enabled(
+    evidence: &ActionabilityEvidence,
+    delivered_without_pointer: bool,
+) -> ActionabilityCheck {
     match evidence.state.enabled {
+        None if delivered_without_pointer && evidence.state.role == "menuitem" => {
+            let mut check = pass("enabled");
+            check.reason = Some("menu state unknown in the background; the press checks it".into());
+            check
+        }
         Some(true) => pass("enabled"),
         Some(false) => fail("enabled", "live enabled state is false"),
         None => unknown("enabled", "live enabled state unavailable"),

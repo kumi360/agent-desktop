@@ -15,7 +15,11 @@ pub(crate) fn read_element_state(
     let read = read_live_observation(element, deadline)?;
     let attrs = read.attrs;
     let role = known_role(&read.evidence.role)?;
-    element_state_from_attrs(element, attrs, role, ancestor_viewport(element, deadline)?)
+    let enabled = observed_enabled(element, &attrs, deadline)?;
+    let mut state =
+        element_state_from_attrs(element, attrs, role, ancestor_viewport(element, deadline)?)?;
+    state.enabled = enabled;
+    Ok(state)
 }
 
 pub(crate) fn read_live_element(
@@ -34,7 +38,9 @@ pub(crate) fn read_live_element(
     let bounds = attrs.bounds;
     let expanded_observed = crate::tree::state_reader::expanded_from_attrs(&attrs).is_some();
     let window_bounds = ancestor_viewport(element, deadline)?;
-    let state = element_state_from_attrs(element, attrs, role, window_bounds)?;
+    let enabled = observed_enabled(element, &attrs, deadline)?;
+    let mut state = element_state_from_attrs(element, attrs, role, window_bounds)?;
+    state.enabled = enabled;
     Ok(LiveElement {
         identity,
         states_complete: states_are_complete(&state, expanded_observed),
@@ -163,6 +169,22 @@ pub(crate) fn states_are_complete(state: &ElementState, expanded_observed: bool)
             .is_some();
     let expand_ready = !crate::tree::roles::is_expandable_role(&state.role) || expanded_observed;
     toggle_ready && expand_ready
+}
+
+/// Leaves the enabled state unknown for a menu item that only looks disabled
+/// because its app is in the background. The press checks it for real.
+fn observed_enabled(
+    element: &AXElement,
+    attrs: &crate::tree::NodeAttrs,
+    deadline: Deadline,
+) -> Result<Option<bool>, AdapterError> {
+    if !attrs.states.enabled
+        && attrs.role.as_deref() == Some("AXMenuItem")
+        && crate::tree::native_menu::disabled_state_is_stale(element, deadline)?
+    {
+        return Ok(None);
+    }
+    Ok(Some(attrs.states.enabled))
 }
 
 fn element_state_from_attrs(

@@ -94,6 +94,13 @@ pub(crate) fn ensure_cocoa_multithreaded() -> Result<(), String> {
     }
 }
 
+/// Tells one process that it became active or inactive, without asking the
+/// workspace to bring it forward. Reports whether the event was posted.
+#[cfg(target_os = "macos")]
+pub(crate) fn post_activation_event(pid: i32, active: bool) -> bool {
+    pid > 0 && unsafe { agent_desktop_post_activation_event(pid, u8::from(active)) } == 0
+}
+
 #[cfg(target_os = "macos")]
 pub(crate) fn workspace_snapshot_json() -> Result<Vec<u8>, AdapterError> {
     copy_workspace_snapshot_json(0)
@@ -216,6 +223,7 @@ unsafe extern "C" {
     fn agent_desktop_ensure_cocoa_multithreaded() -> u8;
     fn agent_desktop_copy_workspace_snapshot_json(frontmost_only: u8) -> BytesResult;
     fn agent_desktop_free_bridge_bytes(bytes: *mut u8);
+    fn agent_desktop_post_activation_event(pid: i32, active: u8) -> u8;
 }
 
 #[cfg(not(target_os = "macos"))]

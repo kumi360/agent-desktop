@@ -40,6 +40,10 @@ The sandbox provider on macOS is `macos`: a macOS VM that needs an Apple Silicon
 
 **Headed actions.** `click`, `right-click`, `type`, `clear` and `scroll` use physical paths first, except a click on an item in the application's native menu bar hierarchy, which calls `AXPress` without moving the pointer. A headless click on these menu items also calls `AXPress`. Process-owned refs have no window to focus; other ref-target pointer actions focus the exact owning window and verify the hit target before delivery. A headless `right-click` can use `AXShowMenu` when the target provides it. `expand`, `collapse`, `set-value`, `select`, `toggle`, `check`, `uncheck`, `focus` and `scroll-to` stay semantic under `--headed`. `double-click`, `triple-click`, `hover` and `drag` need `--headed`. Raw `--xy` input never changes focus.
 
+**Background shortcuts and menus.** An inactive app ignores its own menu shortcuts and greys out its menu items. A headless `press` with Command or Control, and a headless `click` on a menu bar item, make only the target app treat itself as active for that one action. The front app, the pointer and the keyboard stay where they are. A snapshot of a background app can therefore list a usable menu item as disabled: `click` it, and the click reads its real state first. An item that is really unavailable fails with `details.kind: "menu_item_disabled"` and nothing is sent.
+
+**Window titles.** Without Screen Recording permission, `list-windows` takes titles from Accessibility. A window that does not answer in time keeps its app name as the title.
+
 **Judge delivery by observation.** AX return codes do not prove an effect. Finder returns success from an `AXConfirm` that does nothing. Snapshot again or use `get` and `is` to check the result.
 
 **Tab buttons.** A tab (`AXRadioButton` with subrole `AXTabButton`) is selected, not checked. `check` presses a tab button instead of writing `AXValue`, because writing `AXValue` on a web `role="tab"` crashes Chromium-based browsers. Some web tab widgets ignore that semantic press, so `check` reports that the state was not reached; select those with `click --headed`.

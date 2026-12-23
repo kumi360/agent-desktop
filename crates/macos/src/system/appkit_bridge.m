@@ -307,3 +307,30 @@ AgentDesktopTerminateResult agent_desktop_activate_application(
         return result;
     }
 }
+
+uint8_t agent_desktop_post_activation_event(int32_t pid, uint8_t active) {
+    @try {
+        @autoreleasepool {
+            NSEventSubtype subtype = active != 0 ? NSEventSubtypeApplicationActivated
+                                                 : NSEventSubtypeApplicationDeactivated;
+            NSEvent *event = [NSEvent otherEventWithType:NSEventTypeAppKitDefined
+                                                location:NSZeroPoint
+                                           modifierFlags:0
+                                               timestamp:0
+                                            windowNumber:0
+                                                 context:nil
+                                                 subtype:subtype
+                                                   data1:0
+                                                   data2:0];
+            CGEventRef native = event.CGEvent;
+            if (native == NULL) {
+                return 1;
+            }
+            CGEventPostToPid(pid, native);
+            return 0;
+        }
+    } @catch (NSException *exception) {
+        (void)exception;
+        return 2;
+    }
+}
