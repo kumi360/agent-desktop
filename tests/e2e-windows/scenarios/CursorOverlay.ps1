@@ -2,7 +2,8 @@
 
 <#
     CursorOverlay.ps1 - the cursor overlay's properties asserted by
-    independent observation, never by the product's own envelope. Five
+    independent observation, never by the product's own envelope. The
+    default Codex cursor and caption run first, followed by five arrow
     legs, matching the plan's own list: the overlay paints (a screen pixel,
     KTD8/A29-4 - hit-testing cannot be the oracle because WS_EX_TRANSPARENT
     makes a layered window invisible to WindowFromPoint), it does not take
@@ -16,7 +17,7 @@
     leg pass even with WS_EX_TRANSPARENT dropped from the renderer.
 
     The pixel oracle counts pixels of one exact colour nothing else on this
-    desktop uses: `cursor-overlay enable --fill '#FF00FF' --rim '#FF00FF'`
+    desktop uses: `cursor-overlay enable --style arrow --fill '#FF00FF' --rim '#FF00FF'`
     makes the glyph's fill AND its rim the same magenta, so any sampled
     point across the whole glyph (not only its interior) reads that one
     value - never "a pixel that changed", which A29's own probe measured
@@ -59,6 +60,17 @@ function Close-CursorOverlayHarnessSession {
 function Invoke-CursorOverlayScenario {
     [CmdletBinding()]
     param([Parameter(Mandatory = $true)][string]$App)
+    Register-Legs -Names @('cursor-overlay-codex-intro')
+    try {
+        Enter-Stage -Lock DesktopLease -Body {
+            . (Join-Path $PSScriptRoot '..\CursorSession.ps1')
+            Test-CursorSession -Observation Pixels
+        }
+        Add-Pass -Leg 'cursor-overlay-codex-intro'
+    } catch {
+        Add-Fail -Leg 'cursor-overlay-codex-intro' -Reason $_.Exception.Message
+    }
+
     $legs = @(
         'cursor-overlay-paints', 'cursor-overlay-no-foreground-steal', 'cursor-overlay-click-through',
         'cursor-overlay-at-destination-after-bounded-action', 'cursor-overlay-teardown-clean'
@@ -118,7 +130,7 @@ function Invoke-CursorOverlaySetupAndPaintLeg {
         $script:cursorOverlayPreEnablePixel = $preEnable
 
         $enableEnvelope = Invoke-AgentDesktop -Arguments @(
-            'cursor-overlay', 'enable', '--fill', $script:CursorOverlayMagenta, '--rim', $script:CursorOverlayMagenta
+            'cursor-overlay', 'enable', '--style', 'arrow', '--fill', $script:CursorOverlayMagenta, '--rim', $script:CursorOverlayMagenta
         ) -RequireOk -Description 'cursor-overlay enable'
         if ($enableEnvelope['data']['rendered'] -ne $true) {
             throw "cursor-overlay enable reported rendered=$($enableEnvelope['data']['rendered']), expected true"

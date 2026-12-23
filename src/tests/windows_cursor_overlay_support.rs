@@ -141,6 +141,8 @@ pub(crate) fn enable(scratch: &Scratch, session: &str) -> serde_json::Value {
             "enable",
             "--session",
             session,
+            "--style",
+            "arrow",
             "--fill",
             ORACLE_HEX,
             "--rim",

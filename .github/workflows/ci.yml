@@ -520,7 +520,7 @@ jobs:
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\check-e2e-windows-contract.ps1 -SelfTest
 
-      - name: Check the composited cursor and caption on the hosted desktop
+      - name: Check the session cursor window lifecycle and input isolation
         shell: powershell
         timeout-minutes: 2
         run: .\tests\e2e-windows\HostedCursorOverlay.ps1
@@ -658,7 +658,7 @@ jobs:
       - name: Build release binary
         run: cargo build --locked --release -p agent-desktop
 
-      - name: Check the composited cursor and caption on the hosted desktop
+      - name: Check the session cursor window lifecycle and input isolation
         shell: powershell
         timeout-minutes: 2
         run: .\tests\e2e-windows\HostedCursorOverlay.ps1
