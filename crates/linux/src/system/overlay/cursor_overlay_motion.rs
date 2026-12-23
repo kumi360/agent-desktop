@@ -13,7 +13,7 @@ use agent_desktop_core::{
     cursor_quiet_requested as quiet, cursor_reduce_motion_requested as reduced,
 };
 
-fn label(control: &CursorOverlayControl) -> Option<String> {
+pub(super) fn label(control: &CursorOverlayControl) -> Option<String> {
     if quiet() {
         return None;
     }
@@ -42,7 +42,7 @@ fn label(control: &CursorOverlayControl) -> Option<String> {
     Some(label.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|s| !s.is_empty())
 }
 
-fn frames(
+pub(super) fn frames(
     duration: u64,
     mut draw: impl FnMut(u64) -> Result<(), AdapterError>,
 ) -> Result<(), AdapterError> {

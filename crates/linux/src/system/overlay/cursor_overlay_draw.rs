@@ -9,7 +9,7 @@ use super::error;
 
 #[path = "cursor_overlay_codex.rs"]
 mod codex;
-pub(super) use codex::retained_point;
+pub(super) use codex::{GLOW_INSET, glow, retained_point};
 
 pub(super) struct Overlay {
     pub(super) connection: RustConnection,
@@ -175,27 +175,7 @@ impl Overlay {
             .map_err(error)?
             .check()
             .map_err(error)?;
-        let polygon: Vec<Point> = [
-            (0., 0.),
-            (0., 24.),
-            (6., 18.),
-            (11., 29.),
-            (16., 26.),
-            (11., 16.),
-            (21., 16.),
-        ]
-        .into_iter()
-        .map(|(x, y)| Point {
-            x: (x * scale) as i16,
-            y: (y * scale) as i16,
-        })
-        .collect();
-        let color = |rgb: [f64; 3]| {
-            0xff000000
-                | ((rgb[0] * 255.0).round() as u32) << 16
-                | ((rgb[1] * 255.0).round() as u32) << 8
-                | (rgb[2] * 255.0).round() as u32
-        };
+        let polygon = classic(scale);
         connection
             .change_gc(gc, &ChangeGCAux::new().foreground(color(style.fill_rgb())))
             .map_err(error)?;
@@ -331,8 +311,8 @@ fn silhouette(polygon: &[Point], height: u16) -> Vec<Rectangle> {
 const CODEX_WING: f64 = 12.0;
 const CODEX_HALF_APEX: f64 = 26.0;
 const CODEX_NOTCH: f64 = 0.78;
-const CODEX_RIM: f64 = 1.5;
-const CODEX_ROUND: f64 = 0.5;
+pub(super) const CODEX_RIM: f64 = 1.5;
+pub(super) const CODEX_ROUND: f64 = 0.5;
 const CODEX_SIDE: f64 = 17.0;
 /// #650CEB, the fill of the purple codex arrow.
 pub(super) const CODEX_FILL_COLOUR: u32 = 0xff65_0ceb;
@@ -365,4 +345,28 @@ pub(super) fn codex_dart(scale: f64) -> Vec<Point> {
         }
     })
     .collect()
+}
+
+pub(super) fn classic(scale: f64) -> Vec<Point> {
+    [
+        (0., 0.),
+        (0., 24.),
+        (6., 18.),
+        (11., 29.),
+        (16., 26.),
+        (11., 16.),
+        (21., 16.),
+    ]
+    .into_iter()
+    .map(|(x, y)| Point {
+        x: (x * scale) as i16,
+        y: (y * scale) as i16,
+    })
+    .collect()
+}
+pub(super) fn color(rgb: [f64; 3]) -> u32 {
+    0xff000000
+        | ((rgb[0] * 255.0).round() as u32) << 16
+        | ((rgb[1] * 255.0).round() as u32) << 8
+        | (rgb[2] * 255.0).round() as u32
 }

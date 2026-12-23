@@ -49,7 +49,7 @@ Observation and semantic actions need no helper tool.
 | Wait | `wait` | Works for ms, `--element`, `--window`, `--text`, `--menu`, `--menu-closed`, `--event`. Menu waits share the menu-surface detector; `--notification` waits for a new notification on GNOME |
 | Notifications | `list-notifications`, `dismiss-notification`, `dismiss-all-notifications`, `notification-action` | GNOME Shell only; list headless, mutations `--headed` on X11, and `dismiss-notification` and `notification-action` also need `--expected-app` or `--expected-title`. Fields are read from the shell's widget layout, verified on GNOME Shell 46.0 only, and each mutation is proven by its effect. Wayland refuses the shell pointer before input. A notification owner that is not the shell or its own helper returns `PLATFORM_NOT_SUPPORTED`. See the shell reference |
 | Shell surfaces | `open-system-surface` | Only `system-tray` and `action-center` can work. `system-tray` needs a StatusNotifierWatcher (else it refuses with `watcher: absent`); `action-center` needs proven role ancestry. `quick-settings` refuses with `shell_container_unproven`, `taskbar` always refuses, and `start-menu` and `system-tray-overflow` are not supported, though `--help` lists them. See the shell reference |
-| Cursor overlay | `cursor-overlay` | Requires an active session; see Cursor overlay below. X11 enable returns `data.rendered: true`; Wayland saves the setting with `data.rendered: false` |
+| Cursor overlay | `cursor-overlay` | Requires an active session. X11 and compatible Wayland desktops draw the cursor. Check `data.rendered` when enabling it. |
 | System | `status`, `permissions`, `version`, `batch`, `skills`, `session`, `trace` | Works |
 
 ## First Contact
@@ -154,13 +154,16 @@ agent-desktop session end "$session_id"
 
 Without a session, `cursor-overlay enable` and `disable` return `INVALID_ARGS`.
 
-On X11, the session cursor stays visible between steps. The Codex cursor has a soft glow when a compositor is active. Without one, X11 draws the purple arrow and white rim alone. PangoCairo and a system font let the overlay display a black label before each narrated action. If the label cannot be drawn, the cursor still moves without it. Control names and selected options are visible in the label. Typing labels omit the text you enter.
-On X11, enable returns `data.rendered: true`; on Wayland it saves the setting
-and returns `data.rendered: false` without drawing an overlay.
+On X11 and supported Wayland desktops, the session cursor stays visible between steps. The Codex cursor has a soft glow when a compositor is active. Without one, X11 draws the purple arrow and white rim alone. PangoCairo and a system font let the overlay display a black label before each narrated action. If the label cannot be drawn, the cursor still moves without it. Control names and selected options are visible in the label. Typing labels omit the text you enter.
+
+On Wayland, the compositor must expose `zwlr_layer_shell_v1` and
+`zxdg_output_manager_v1`. The overlay ignores pointer and keyboard input.
+If either protocol is unavailable, the setting is saved with
+`data.rendered: false`. There is no Xwayland fallback. Drawing a cursor
+does not grant permission to send physical input or capture the screen.
 
 `session start --cursor --multi-agent` returns `data.rendered: false`, because
-nothing is drawn until an agent acts. On X11 each agent id then gets its own
-cursor; on Wayland none is drawn.
+nothing is drawn until an agent acts. On supported desktops, each agent ID then gets its own cursor.
 
 ## What differs on Linux
 

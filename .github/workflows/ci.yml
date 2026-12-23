@@ -520,6 +520,11 @@ jobs:
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\check-e2e-windows-contract.ps1 -SelfTest
 
+      - name: Check the composited cursor and caption on the hosted desktop
+        shell: powershell
+        timeout-minutes: 2
+        run: .\tests\e2e-windows\HostedCursorOverlay.ps1
+
       - name: Seeded-failure run asserts a non-zero exit code
         shell: powershell
         run: |

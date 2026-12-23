@@ -15,7 +15,10 @@ futures-lite                 = "=2.6.1"
 zbus                         = "=5.19.0"
 futures-util                 = { version = "=0.3.33", default-features = false, features = ["alloc"] }
 png                          = { version = "=0.18.1", default-features = false }
-rustix                       = { version = "=1.1.6", default-features = false, features = ["std", "process", "fs"] }
+rustix                       = { version = "=1.1.6", default-features = false, features = ["std", "process", "fs", "event", "net"] }
+wayland-client               = "=0.31.15"
+wayland-protocols            = { version = "=0.32.13", features = ["client", "unstable"] }
+wayland-protocols-wlr        = { version = "=0.3.12", features = ["client"] }
 x11rb                        = { version = "=0.14.0", default-features = false, features = ["composite", "damage", "randr", "res", "shape", "xkb", "xtest"] }
 
 [lints]

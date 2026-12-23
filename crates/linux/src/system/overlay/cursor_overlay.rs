@@ -1,4 +1,4 @@
-//! A session-scoped X11 overlay retained by the server between adapter calls.
+//! Session-scoped, click-through desktop cursors.
 use x11rb::connection::Connection;
 use x11rb::protocol::shape::{ConnectionExt as _, SK};
 use x11rb::protocol::xproto::*;
@@ -21,6 +21,8 @@ mod rest;
 mod text;
 #[path = "cursor_overlay_visual.rs"]
 mod visual;
+#[path = "wayland/mod.rs"]
+mod wayland;
 
 pub(crate) use capture::with_hidden;
 
@@ -46,10 +48,7 @@ pub(crate) fn update(control: &CursorOverlayControl) -> Result<(), AdapterError>
     let deadline = Deadline::after(4_000)?;
     let display = match crate::system::display::display_server::require(deadline)? {
         crate::system::display::route::Route::X11(display) => display,
-        crate::system::display::route::Route::Wayland => {
-            return Err(AdapterError::not_supported("cursor overlay on Wayland")
-                .with_details(serde_json::json!({"rendered": false, "cause": "wayland_session"})));
-        }
+        crate::system::display::route::Route::Wayland => return wayland::update(control),
     };
     let root = agent_desktop_core::session::agent_desktop_dir().map_err(error)?;
     let _lock = FileLock::acquire(
@@ -75,7 +74,7 @@ const OWNER: &[u8] = b"_AGENT_DESKTOP_CURSOR_OWNER";
 const CAPTION: &[u8] = b"_AGENT_DESKTOP_CURSOR_CAPTION";
 
 pub(crate) fn entry() -> Option<Result<(), AdapterError>> {
-    linger::entry()
+    wayland::entry().or_else(linger::entry)
 }
 
 fn tag(

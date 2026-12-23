@@ -10,7 +10,7 @@ use x11rb::protocol::xproto::*;
 /// Uncomposited darts are at most 68 px square at 4x. A composited dart
 /// always occupies a larger square with the hotspot at its exact centre.
 /// This preserves the landing between CLI calls, even across scale changes.
-const GLOW_INSET: u16 = 46;
+pub(in super::super) const GLOW_INSET: u16 = 46;
 
 pub(in super::super) fn retained_point(geometry: &GetGeometryReply) -> agent_desktop_core::Point {
     let inset = if geometry.width == geometry.height && geometry.width >= 2 * GLOW_INSET {
@@ -25,7 +25,7 @@ pub(in super::super) fn retained_point(geometry: &GetGeometryReply) -> agent_des
 }
 
 /// Premultiplied ARGB using the same radial falloff as the Windows renderer.
-fn glow(side: u16, polygon: &[Point], scale: f64) -> Vec<u8> {
+pub(in super::super) fn glow(side: u16, polygon: &[Point], scale: f64) -> Vec<u8> {
     let n = usize::from(side);
     let mut data = vec![0u8; n * n * 4];
     let cx = polygon.iter().map(|p| f64::from(p.x)).sum::<f64>() / 4.0;

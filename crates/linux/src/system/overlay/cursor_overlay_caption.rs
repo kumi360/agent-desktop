@@ -139,7 +139,7 @@ fn monitor<'a>(monitors: &'a [Rect], point: &Point) -> &'a Rect {
         .unwrap_or(&monitors[0])
 }
 
-fn silhouette(width: u16, height: u16, radius: f64) -> Vec<Rectangle> {
+pub(super) fn silhouette(width: u16, height: u16, radius: f64) -> Vec<Rectangle> {
     let radius = radius.min(f64::from(width) / 2.0);
     (0..height)
         .map(|y| {
