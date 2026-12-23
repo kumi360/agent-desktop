@@ -58,16 +58,17 @@ mod imp {
         height: f64,
         deadline: Deadline,
     ) -> Result<(), AdapterError> {
+        let before = crate::system::window::window_postcondition::bounds(el, deadline)?;
         write_size(el, width, height, deadline)?;
-        crate::system::window::window_postcondition::wait_for_geometry(
+        crate::system::window::window_postcondition::wait_for_size(
             el,
+            before,
             agent_desktop_core::Rect {
                 x: 0.0,
                 y: 0.0,
                 width,
                 height,
             },
-            false,
             deadline,
         )
     }
@@ -113,7 +114,7 @@ mod imp {
             .unwrap_or_default();
         crate::system::window::window_reach::ensure_reachable(x, y, &displays)?;
         write_position(el, x, y, deadline)?;
-        crate::system::window::window_postcondition::wait_for_geometry(
+        crate::system::window::window_postcondition::wait_for_position(
             el,
             agent_desktop_core::Rect {
                 x,
@@ -121,7 +122,6 @@ mod imp {
                 width: 0.0,
                 height: 0.0,
             },
-            true,
             deadline,
         )
     }

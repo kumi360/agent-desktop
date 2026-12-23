@@ -1,20 +1,80 @@
-use agent_desktop_core::{AdapterError, Deadline, DeliverySemantics, Rect};
+use agent_desktop_core::{AdapterError, Deadline, DeliverySemantics, ErrorCode, Rect};
 
 pub(crate) const TOLERANCE: f64 = 2.0;
 
-pub(crate) fn wait_for_geometry(
+pub(crate) fn bounds(
+    element: &crate::tree::AXElement,
+    deadline: Deadline,
+) -> Result<Option<Rect>, AdapterError> {
+    crate::tree::element_bounds::read_bounds_with_deadline(element, deadline_instant(deadline)?)
+}
+
+pub(crate) fn wait_for_position(
     element: &crate::tree::AXElement,
     expected: Rect,
-    position: bool,
     deadline: Deadline,
 ) -> Result<(), AdapterError> {
     wait_until(deadline, || {
-        let bounds = crate::tree::element_bounds::read_bounds_with_deadline(
-            element,
-            deadline_instant(deadline)?,
-        )?;
-        Ok(bounds.is_some_and(|actual| geometry_matches(actual, expected, position)))
+        Ok(bounds(element, deadline)?
+            .is_some_and(|actual| geometry_matches(actual, expected, true)))
     })
+}
+
+/// How long a resized window must keep another size before that is taken as
+/// the app's answer, such as the smallest size it allows.
+const SIZE_REFUSED_AFTER: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Waits until the window has the `expected` size. A window that left its size
+/// `before` and then stays at another one has refused, and waiting is over.
+pub(crate) fn wait_for_size(
+    element: &crate::tree::AXElement,
+    before: Option<Rect>,
+    expected: Rect,
+    deadline: Deadline,
+) -> Result<(), AdapterError> {
+    let mut last: Option<(Rect, std::time::Instant)> = None;
+    wait_until(deadline, || {
+        let Some(actual) = bounds(element, deadline)? else {
+            return Ok(false);
+        };
+        if geometry_matches(actual, expected, false) {
+            return Ok(true);
+        }
+        let now = std::time::Instant::now();
+        let since = last
+            .filter(|(seen, _)| geometry_matches(actual, *seen, false))
+            .map_or(now, |(_, since)| since);
+        last = Some((actual, since));
+        let changed = before.is_some_and(|before| !geometry_matches(actual, before, false));
+        if changed && now.duration_since(since) >= SIZE_REFUSED_AFTER {
+            return Err(size_not_reached(ErrorCode::ActionFailed, actual, expected));
+        }
+        Ok(false)
+    })
+    .map_err(|error| match last {
+        Some((actual, _)) if error.code == ErrorCode::Timeout => {
+            after_delivery(size_not_reached(ErrorCode::Timeout, actual, expected))
+        }
+        _ => error,
+    })
+}
+
+fn size_not_reached(code: ErrorCode, actual: Rect, expected: Rect) -> AdapterError {
+    AdapterError::new(
+        code,
+        format!(
+            "The window is {}x{} instead of the requested {}x{}",
+            actual.width, actual.height, expected.width, expected.height
+        ),
+    )
+    .with_details(serde_json::json!({
+        "kind": "window_size_not_reached",
+        "actual": { "width": actual.width, "height": actual.height },
+        "requested": { "width": expected.width, "height": expected.height },
+    }))
+    .with_suggestion(
+        "Apps limit how small or large a window can be. Use the actual size or ask for another one.",
+    )
 }
 
 /// How far the window manager may keep a maximized window from the work
@@ -34,11 +94,7 @@ pub(crate) fn wait_for_work_area(
 ) -> Result<(), AdapterError> {
     let mut held_since: Option<std::time::Instant> = None;
     wait_until(deadline, || {
-        let bounds = crate::tree::element_bounds::read_bounds_with_deadline(
-            element,
-            deadline_instant(deadline)?,
-        )?;
-        let reached = bounds.is_some_and(|actual| {
+        let reached = bounds(element, deadline)?.is_some_and(|actual| {
             if filled {
                 fills(actual, work_area)
             } else {
