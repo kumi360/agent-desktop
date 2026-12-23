@@ -5,7 +5,9 @@ use crate::actions::chain::chain_delivery::DeliveryOutcome;
 use crate::actions::scroll::list_tests::List;
 use crate::actions::scroll_read::below_header;
 use crate::tree::simulated_tree::{Node, Value};
-use accessibility_sys::{kAXErrorAPIDisabled, kAXErrorCannotComplete, kAXErrorInvalidUIElement};
+use accessibility_sys::{
+    kAXErrorAPIDisabled, kAXErrorCannotComplete, kAXErrorInvalidUIElement, kAXErrorSuccess,
+};
 use agent_desktop_core::{AdapterError, Deadline, DeliverySemantics, ErrorCode, Rect};
 
 const TOP: f64 = 100.0;
@@ -237,4 +239,80 @@ fn a_target_outside_any_scroll_area_is_compared_with_its_window() {
         .with("AXWindow", Value::One(window))
         .at(110.0, 104.0, 40.0, 16.0);
     assert!(needs_no_scroll(label, list));
+}
+
+#[test]
+fn a_claimed_reveal_behind_the_header_is_followed_by_real_scrolling() {
+    for covered in [TOP, 118.0] {
+        let (list, _) = resting(covered);
+        let _ = list.row.offering("AXScrollToVisible", kAXErrorSuccess);
+        let outcome = reveal(list.row);
+        assert!(
+            matches!(outcome, Ok(DeliveryOutcome::DeliveredVerified)),
+            "{covered}: {outcome:?}"
+        );
+        assert_eq!(list.row.log().len(), 1);
+        assert!(!list.vertical.log().is_empty(), "{covered}");
+        assert!(top_of(list) >= TOP + HEADER - 2.0, "{covered}");
+    }
+}
+
+#[test]
+fn a_row_the_app_reveals_itself_is_verified_without_scrolling() {
+    let (list, _) = resting(TOP);
+    let shown = resting(400.0).0.vertical.number("AXValue");
+    let _ = list
+        .row
+        .offering("AXScrollToVisible", kAXErrorSuccess)
+        .reacting(move |_| {
+            let _ = list.vertical.with("AXValue", Value::Number(shown));
+            list.arrange();
+        });
+    let outcome = reveal(list.row);
+    assert!(
+        matches!(outcome, Ok(DeliveryOutcome::DeliveredVerified)),
+        "{outcome:?}"
+    );
+    assert!(list.vertical.log().is_empty());
+    assert!((top_of(list) - 400.0).abs() < 0.01);
+}
+
+#[test]
+fn a_header_whose_bounds_get_no_answer_is_an_error() {
+    for attribute in ["AXPosition", "AXSize"] {
+        for claimed in [false, true] {
+            let (list, header) = resting(TOP);
+            let _ = header.with(attribute, Value::Fails(kAXErrorCannotComplete));
+            let mut expected = DeliverySemantics::not_delivered();
+            if claimed {
+                let _ = list.row.offering("AXScrollToVisible", kAXErrorSuccess);
+                expected = DeliverySemantics::delivered_unverified();
+            }
+            let error = reveal(list.row).unwrap_err();
+            assert_eq!(error.code, ErrorCode::AppUnresponsive, "{attribute}");
+            assert_eq!(error.disposition, expected, "{attribute} {claimed}");
+            assert!(list.vertical.log().is_empty());
+        }
+    }
+}
+
+#[test]
+fn a_control_beside_the_content_is_already_visible() {
+    for claimed in [false, true] {
+        let (list, _) = resting(400.0);
+        let window = Value::One(list.window());
+        let bar = list.vertical.at(485.0, TOP, 15.0, BOTTOM - TOP);
+        let corner = Node::new("AXButton")
+            .inside(list.area)
+            .at(485.0, TOP, 15.0, HEADER);
+        for target in [bar, corner] {
+            let _ = target.with("AXWindow", window.clone());
+            if claimed {
+                let _ = target.offering("AXScrollToVisible", kAXErrorSuccess);
+            }
+            assert!(reveal(target).is_ok());
+            assert_eq!(target.log().len(), usize::from(claimed));
+            assert!((top_of(list) - 400.0).abs() < 0.01);
+        }
+    }
 }

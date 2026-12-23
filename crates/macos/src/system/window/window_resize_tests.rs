@@ -97,6 +97,34 @@ fn a_window_that_keeps_changing_may_arrive_late() {
 }
 
 #[test]
+fn a_window_that_changes_slowly_has_not_refused() {
+    for step in [0.5, 1.0, 1.9] {
+        let begun = Instant::now();
+        let mut sizes: Vec<_> = (0..150)
+            .map(|read| size((800.0 - step * f64::from(read), 600.0)))
+            .collect();
+        sizes.push(size(ASKED));
+        let outcome = resized(sizes, 60_000);
+        assert!(outcome.is_ok(), "{step} points per read: {outcome:?}");
+        assert!(begun.elapsed() > Duration::from_secs(1));
+    }
+}
+
+#[test]
+fn a_window_that_changed_slowly_and_then_stopped_has_refused() {
+    for step in [0.5, 1.0, 1.9] {
+        let sizes: Vec<_> = (0..=150)
+            .map(|read| size((800.0 - step * f64::from(read), 600.0)))
+            .collect();
+        let begun = Instant::now();
+        let error = resized(sizes, 60_000).unwrap_err();
+        let stopped = (800.0 - step * 150.0, 600.0);
+        assert_kept(&error, ErrorCode::ActionFailed, stopped);
+        assert!(begun.elapsed() < Duration::from_secs(30));
+    }
+}
+
+#[test]
 fn a_window_that_never_changes_is_waited_for_until_the_end() {
     let begun = Instant::now();
     let nudged = (801.0, 599.0);
