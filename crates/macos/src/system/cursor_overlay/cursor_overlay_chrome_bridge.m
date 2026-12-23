@@ -190,10 +190,10 @@ void ADRipplePlay(NSWindow *window) {
     }
 }
 
-static CAKeyframeAnimation *ADHold(NSString *path,
-                                   NSArray *values,
-                                   NSArray *times,
-                                   double seconds) {
+static CAKeyframeAnimation *ADHoldKeyframes(NSString *path,
+                                            NSArray *values,
+                                            NSArray *times,
+                                            double seconds) {
     CAKeyframeAnimation *animation = [CAKeyframeAnimation animationWithKeyPath:path];
     animation.values = values;
     animation.keyTimes = times;
@@ -233,16 +233,16 @@ void ADHighlightShow(NSRect frame, double seconds) {
     ADHighlightBorder.frame =
         CGRectMake(ADHighlightBleed, ADHighlightBleed, frame.size.width, frame.size.height);
     [ADHighlightBorder removeAllAnimations];
-    [ADHighlightBorder addAnimation:ADHold(@"opacity",
-                                           @[ @0.0, @1.0, @1.0, @0.0 ],
-                                           @[ @0.0, @0.04, @0.55, @1.0 ],
-                                           seconds)
+    [ADHighlightBorder addAnimation:ADHoldKeyframes(@"opacity",
+                                                    @[ @0.0, @1.0, @1.0, @0.0 ],
+                                                    @[ @0.0, @0.04, @0.55, @1.0 ],
+                                                    seconds)
                              forKey:@"agent-highlight-fade"];
-    [ADHighlightBorder addAnimation:ADHold(@"transform.scale",
-                                           broad ? @[ @1.012, @0.998, @1.0, @1.0 ]
-                                                 : @[ @1.08, @0.99, @1.0, @1.0 ],
-                                           @[ @0.0, @0.12, @0.22, @1.0 ],
-                                           seconds)
+    [ADHighlightBorder addAnimation:ADHoldKeyframes(@"transform.scale",
+                                                    broad ? @[ @1.012, @0.998, @1.0, @1.0 ]
+                                                          : @[ @1.08, @0.99, @1.0, @1.0 ],
+                                                    @[ @0.0, @0.12, @0.22, @1.0 ],
+                                                    seconds)
                              forKey:@"agent-highlight-pop"];
     [ADHighlightWindow orderFrontRegardless];
 }
@@ -335,10 +335,10 @@ void ADTrailFinish(double seconds) {
                            CGRectMake(ADTrailLast.x - 4.0, ADTrailLast.y - 4.0, 8.0, 8.0));
     ADTrailRender();
     [ADTrailLayer removeAllAnimations];
-    [ADTrailLayer addAnimation:ADHold(@"opacity",
-                                      @[ @1.0, @1.0, @0.0 ],
-                                      @[ @0.0, @0.55, @1.0 ],
-                                      seconds)
+    [ADTrailLayer addAnimation:ADHoldKeyframes(@"opacity",
+                                               @[ @1.0, @1.0, @0.0 ],
+                                               @[ @0.0, @0.55, @1.0 ],
+                                               seconds)
                             forKey:@"agent-drag-trail-fade"];
 }
 
