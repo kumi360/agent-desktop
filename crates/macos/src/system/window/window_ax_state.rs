@@ -56,6 +56,24 @@ pub(crate) fn accessible_window_ids_until(
     Ok(ids)
 }
 
+/// The non-empty title of each window the app exposes, as far as it answers
+/// before `deadline`.
+pub(crate) fn titles_until(pid: i32, deadline: Instant) -> FxHashMap<i64, String> {
+    let mut titles = FxHashMap::default();
+    let read = for_each_window(pid, deadline, |window, id| {
+        if let Some(title) = crate::tree::surface_read::string(window, "AXTitle", deadline)?
+            .filter(|title| !title.is_empty())
+        {
+            titles.insert(id, title);
+        }
+        Ok(())
+    });
+    if let Err(error) = read {
+        tracing::debug!(pid, %error, "window titles are incomplete");
+    }
+    titles
+}
+
 fn for_each_window(
     pid: i32,
     deadline: Instant,

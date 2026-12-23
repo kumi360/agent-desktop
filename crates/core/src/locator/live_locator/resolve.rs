@@ -107,7 +107,7 @@ fn requires_authoritative_result(request: &LocatorResolveRequest) -> bool {
 
 fn unknown_incomplete_error(resolution: &LocatorResolution) -> AdapterError {
     AdapterError::timeout("Locator traversal returned incomplete evidence")
-        .with_suggestion("Retry with a narrower locator or a larger observation budget")
+        .with_suggestion("Part of the surface could not be read. Retry once; if it repeats, narrow the search with --root or --surface, or take a snapshot and pick the ref from it.")
         .with_details(json!({
             "kind": "locator_incomplete",
             "retryable": false,

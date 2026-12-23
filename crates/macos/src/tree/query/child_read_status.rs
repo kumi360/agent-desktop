@@ -1,3 +1,5 @@
+use super::child_source::READ_ATTEMPTS;
+
 #[derive(Default)]
 pub(crate) struct ChildReadStatus {
     pub(crate) attempts: u64,
@@ -21,5 +23,18 @@ impl ChildReadStatus {
         self.api_disabled |= other.api_disabled;
         self.count_changed |= other.count_changed;
         self.cursor_stalled |= other.cursor_stalled;
+    }
+    /// Whether every attempt was answered with an outright refusal and nothing
+    /// that a later read could change. A cancelled or timed-out read, a moving
+    /// child list and a vanished element are all excluded, because those can
+    /// still hide children that exist.
+    pub(crate) fn refused_every_attempt(&self) -> bool {
+        self.health.native_read_failures >= READ_ATTEMPTS as u64
+            && self.health.cannot_complete == 0
+            && self.health.deadline_exhausted == 0
+            && !self.invalid_element
+            && !self.api_disabled
+            && !self.count_changed
+            && !self.cursor_stalled
     }
 }

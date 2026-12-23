@@ -4,7 +4,7 @@ use super::{
 };
 
 const CANONICAL_CHILDREN: &str = "AXChildren";
-const READ_ATTEMPTS: usize = 3;
+pub(super) const READ_ATTEMPTS: usize = 3;
 
 pub(crate) fn read_resilient(
     attributes: &[&str],
@@ -32,6 +32,20 @@ pub(crate) fn read_resilient(
                 .min(std::time::Duration::from_millis(1)),
         );
     }
+}
+
+/// Accepts a child list the application counts but always refuses to hand over,
+/// as the standard Help menu search field does, as a node with no readable
+/// children. Otherwise one such node leaves its whole surface unprovable, and
+/// every query over that surface fails however long it is given.
+pub(crate) fn settle_refused(mut read: ChildRead) -> ChildRead {
+    if read.elements.is_empty() && read.total_count > 0 && read.status.refused_every_attempt() {
+        read.total_count = 0;
+        read.complete = true;
+        read.prefix_certain = true;
+        read.source_availability = ChildSourceAvailability::Unavailable;
+    }
+    read
 }
 
 pub(super) fn read_first_nonempty(

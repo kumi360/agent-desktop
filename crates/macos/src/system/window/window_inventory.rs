@@ -31,6 +31,15 @@ pub(crate) fn list_windows_until(
     filter: &WindowFilter,
     deadline: Instant,
 ) -> Result<Vec<WindowInfo>, AdapterError> {
+    let mut windows = capture_windows_until(filter, deadline)?;
+    crate::system::window::window_titles::name_untitled(&mut windows, deadline);
+    Ok(windows)
+}
+
+fn capture_windows_until(
+    filter: &WindowFilter,
+    deadline: Instant,
+) -> Result<Vec<WindowInfo>, AdapterError> {
     let Some(app_filter) = filter.app.as_deref().filter(|name| !name.is_empty()) else {
         return crate::system::window::window_inventory_global::list_windows_until(
             filter.focused_only,
@@ -81,7 +90,7 @@ pub(crate) fn focused_window_until(deadline: Instant) -> Result<Option<WindowInf
     };
     let records =
         cg_window::window_records_until(deadline, cg_window::WindowRecordScope::Pid(pid))?;
-    let windows = windows_from_records_with_focus(
+    let mut windows = windows_from_records_with_focus(
         records,
         true,
         |owner| crate::system::window::window_ax_state::read_until(owner, deadline),
@@ -92,7 +101,9 @@ pub(crate) fn focused_window_until(deadline: Instant) -> Result<Option<WindowInf
             "Foreground application changed during focus verification",
         ));
     }
-    Ok(windows.into_iter().next())
+    windows.truncate(1);
+    crate::system::window::window_titles::name_untitled(&mut windows, deadline);
+    Ok(windows.pop())
 }
 
 #[cfg(target_os = "macos")]

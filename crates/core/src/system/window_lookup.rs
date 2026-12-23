@@ -78,6 +78,10 @@ pub(crate) fn surface_owner_order(mut candidates: Vec<WindowInfo>) -> Vec<Window
     candidates
 }
 
+/// Picks the one window a caller means by naming an app. A window the
+/// accessibility tree does not expose is dropped first whenever another one is
+/// exposed, unless it holds the focus: macOS draws the shadow of an alert as
+/// its own visible window, and reports the alert itself as off screen.
 pub(crate) fn select_window(
     mut candidates: Vec<WindowInfo>,
     empty_error: crate::AdapterError,
@@ -88,6 +92,12 @@ pub(crate) fn select_window(
     }
     if candidates.len() == 1 {
         return Ok(candidates.swap_remove(0));
+    }
+    if candidates.iter().any(|window| window.state.accessible) {
+        candidates.retain(|window| window.state.accessible || window.state.is_focused);
+        if candidates.len() == 1 {
+            return Ok(candidates.swap_remove(0));
+        }
     }
     if candidates
         .iter()

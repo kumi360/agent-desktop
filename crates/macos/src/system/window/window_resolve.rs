@@ -179,6 +179,7 @@ fn window_info_from_record(
         title: record
             .title
             .clone()
+            .or_else(|| (!win.title.is_empty()).then(|| win.title.clone()))
             .unwrap_or_else(|| record.app_name.clone()),
         app: record.app_name.clone(),
         pid: crate::system::process::process_identity::from_pid_t(record.pid)?,

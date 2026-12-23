@@ -161,6 +161,9 @@ fn require_complete(resolution: &LocatorResolution) -> Result<(), AppError> {
     }
     Err(
         AdapterError::timeout("Locator traversal did not produce an authoritative result")
+            .with_suggestion(
+                "Part of the surface could not be read, so the result would be a guess. Retry once; if it repeats, narrow the search with --root or --surface, or take a snapshot and pick the ref from it.",
+            )
             .with_details(json!({
                 "kind": "locator_incomplete",
                 "observed_matches": resolution.meta.total_matches,
