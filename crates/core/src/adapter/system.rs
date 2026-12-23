@@ -274,6 +274,21 @@ pub trait SystemOps: Send + Sync {
         Err(AdapterError::not_supported("press_key_for_app"))
     }
 
+    /// Whether a key delivered to the window's app reaches exactly this window.
+    /// Adapters whose apps keep a focused window while in the background can
+    /// override this to ask the app instead of the desktop.
+    fn window_receives_app_keys(
+        &self,
+        window: &WindowInfo,
+        deadline: Deadline,
+    ) -> Result<bool, AdapterError> {
+        Ok(self.focused_window(deadline)?.is_some_and(|focused| {
+            focused.id == window.id
+                && focused.pid == window.pid
+                && focused.process_instance == window.process_instance
+        }))
+    }
+
     /// Checks the exact focused window before process-scoped key delivery.
     /// Adapters can override this to retain the window identity through their
     /// native delivery gates.
@@ -284,36 +299,16 @@ pub trait SystemOps: Send + Sync {
         policy: InteractionPolicy,
         lease: &InteractionLease,
     ) -> Result<ActionResult, AdapterError> {
-        let refusal = || {
-            AdapterError::stale_ref_because(
-                "The named window's exact focus could not be confirmed, so no key was sent",
-            )
-            .with_suggestion(if policy.is_headed() {
-                "Ensure the named window remains active before retrying; a sibling window or another application's menu can hold the keyboard"
-            } else {
-                "Retry with --headed so the named window is brought forward first, or name the active window"
-            })
-            .with_details(serde_json::json!({
-                "check": "window_active",
-                "cause": "exact_window_focus_unconfirmed",
-                "physical_delivery_started": false,
-                "window_id": window.id,
-            }))
-            .with_disposition(crate::DeliverySemantics::not_delivered())
-        };
+        let refusal = || super::window_keys::refusal(window, policy);
         let instance = window
             .process_instance
             .as_deref()
             .filter(|instance| !instance.is_empty())
             .ok_or_else(refusal)?;
-        let focused = self
-            .focused_window(lease.deadline())
-            .map_err(AdapterError::unsent)?;
-        if !focused.is_some_and(|focused| {
-            focused.id == window.id
-                && focused.pid == window.pid
-                && focused.process_instance.as_deref() == Some(instance)
-        }) {
+        if !self
+            .window_receives_app_keys(window, lease.deadline())
+            .map_err(AdapterError::unsent)?
+        {
             return Err(refusal());
         }
         self.press_key_for_app(

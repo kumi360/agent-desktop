@@ -1,10 +1,13 @@
 //! Stops the subprocess group in flight when a terminating signal arrives, so a cancelled command leaves no
 //! orphan: the group gets SIGTERM, a short grace, then SIGKILL, and only then does this process end.
+//! A command that changed another app for a moment holds the signal back until it has undone the change.
 
 use std::sync::Once;
 use std::sync::atomic::{AtomicI32, Ordering};
 
 static ACTIVE_GROUP: AtomicI32 = AtomicI32::new(0);
+static HELD: AtomicI32 = AtomicI32::new(0);
+static PENDING: AtomicI32 = AtomicI32::new(0);
 static INSTALL: Once = Once::new();
 const FORWARDED: [i32; 3] = [libc::SIGHUP, libc::SIGINT, libc::SIGTERM];
 const GRACE_POLLS: u32 = 40;
@@ -13,9 +16,10 @@ const GRACE_POLL: libc::timespec = libc::timespec {
     tv_nsec: 50_000_000,
 };
 
-/// Makes SIGHUP, SIGINT and SIGTERM stop the tracked subprocess group before they end this process. Only
-/// the CLI's sandbox path calls it, so a host application that loads the library keeps its own handlers.
-pub(super) fn forward_to_active_group() {
+/// Makes SIGHUP, SIGINT and SIGTERM stop the tracked subprocess group, and wait for a held change to be
+/// undone, before they end this process. Only the command-line binary calls it, so a host application that
+/// loads the library keeps its own handlers.
+pub fn forward_to_active_group() {
     INSTALL.call_once(install);
 }
 
@@ -36,6 +40,33 @@ impl Drop for ActiveGroup {
     }
 }
 
+/// Holds back a terminating signal until dropped, and then lets it end this process. A second signal is
+/// not held back.
+pub(crate) struct SignalHold;
+
+impl SignalHold {
+    pub(crate) fn begin() -> Self {
+        HELD.fetch_add(1, Ordering::SeqCst);
+        Self
+    }
+
+    /// Whether a signal is waiting, so the holder should stop early.
+    pub(crate) fn interrupted() -> bool {
+        PENDING.load(Ordering::SeqCst) != 0
+    }
+}
+
+impl Drop for SignalHold {
+    fn drop(&mut self) {
+        if HELD.fetch_sub(1, Ordering::SeqCst) == 1 {
+            let signal = PENDING.load(Ordering::SeqCst);
+            if signal != 0 {
+                end_process(signal);
+            }
+        }
+    }
+}
+
 fn install() {
     let handler = forward as extern "C" fn(i32) as libc::sighandler_t;
     for signal in FORWARDED {
@@ -51,6 +82,14 @@ extern "C" fn forward(signal: i32) {
     if group > 0 {
         stop_group(group);
     }
+    let earlier = PENDING.swap(signal, Ordering::SeqCst);
+    if earlier == 0 && HELD.load(Ordering::SeqCst) > 0 {
+        return;
+    }
+    end_process(signal);
+}
+
+fn end_process(signal: i32) {
     unsafe {
         libc::signal(signal, libc::SIG_DFL);
         libc::raise(signal);

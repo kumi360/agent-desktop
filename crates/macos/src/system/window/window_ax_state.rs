@@ -133,6 +133,26 @@ fn focused_identity(
     if !is_frontmost(app, deadline)? {
         return Ok(None);
     }
+    app_focused_identity(app, pid, deadline)
+}
+
+/// Whether `window` is the one its own app would give a key to. An app keeps
+/// a focused window while another app is in front.
+pub(crate) fn holds_app_focus(
+    window: &WindowInfo,
+    deadline: Instant,
+) -> Result<bool, AdapterError> {
+    let pid = crate::system::process::process_identity::to_pid_t(window.pid)?;
+    let focused = app_focused_identity(&crate::tree::element_for_pid(pid), pid, deadline)?;
+    let number = crate::system::window::window_resolve::parse_window_number(&window.id);
+    Ok(number.is_some() && focused.and_then(|(_, id)| id) == number)
+}
+
+fn app_focused_identity(
+    app: &crate::tree::AXElement,
+    pid: i32,
+    deadline: Instant,
+) -> Result<Option<AxWindowIdentity>, AdapterError> {
     let Some(focused) = crate::tree::surface_read::element(app, "AXFocusedWindow", deadline)?
     else {
         return Ok(None);

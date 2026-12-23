@@ -16,6 +16,7 @@ pub(crate) fn read_resilient(
     loop {
         let mut read = read_first_nonempty(attributes, &mut read_attribute);
         attempt += 1;
+        read.status.refused_attempts = usize::from(read.status.health.native_read_failures > 0);
         let retry = !read.complete
             && !read.status.invalid_element
             && !read.status.api_disabled

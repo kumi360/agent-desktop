@@ -51,7 +51,6 @@ agent-desktop snapshot --app "System Settings" -i --compact
 ```bash
 agent-desktop find --app "TextEdit" --surface menubar --name "Save As…" --exact --first
 agent-desktop click @s8f3k2p9:e5
-agent-desktop wait --window "Save" --app "TextEdit"
 agent-desktop snapshot --app "TextEdit" --surface sheet -i
 ```
 
@@ -89,19 +88,20 @@ agent-desktop list-windows --app "TextEdit"
 
 - A document that already has a file saves at once and opens no sheet. Check the file or the window title.
 - The name field takes a file name, not a path. The document is saved in the folder the sheet shows.
+- With several documents open, use `press cmd+s --window-id w-123`, so the save cannot reach another document.
 - `press` reports `delivered_unverified`. An open sheet, a new title or a changed file is the proof.
 
 ## Dialogs, sheets and alerts
 
 ```bash
-agent-desktop wait --window "Save As" --app "TextEdit" --timeout 5000
+agent-desktop list-surfaces --app "TextEdit"
 agent-desktop snapshot --app "TextEdit" --surface sheet -i
 agent-desktop set-value @s8f3k2p9:e2 "my-document.txt"
 agent-desktop click @s8f3k2p9:e5
 agent-desktop snapshot --app "TextEdit" -i
 ```
 
-Snapshot the surface (`sheet`, `alert`, `popover`), not the window, while an overlay is open. Never use `--skeleton` on a surface. After the dialog closes, snapshot the window again for fresh refs. When an action leaves `data.surfaces` non-empty, answer that overlay next.
+Snapshot the surface (`sheet`, `alert`, `popover`), not the window, while an overlay is open. A plain `snapshot --app` can return a document and say nothing about an open alert, so run `list-surfaces --app` when a delivered action changed nothing. Never use `--skeleton` on a surface. After the dialog closes, snapshot the window again for fresh refs. When an action leaves `data.surfaces` non-empty, answer that overlay next.
 
 ## Right-click context menu
 

@@ -15,7 +15,9 @@ A headless `press cmd+s` posted the key events to the target process and reporte
 
 `crates/macos/src/system/background_activation.rs` posts the AppKit activation event to the one target process, waits until that app reports itself active, delivers the action and posts the matching deactivation event. The window server is not involved, so the front app, the pointer and the keyboard focus do not change.
 
-AppKit revalidates menu items about once per second. The activation is therefore repeated for a bounded time until the item reads enabled, and an item that stays disabled is refused with `menu_item_disabled` before anything is pressed.
+AppKit revalidates menu items about once per second. The click therefore waits for a bounded time until the item reads enabled, and an item that stays disabled is refused with `menu_item_disabled` before anything is pressed. Post the activation once: every repeat runs the app's own became-active work again, and it does not make the menus refresh sooner.
+
+The activation is undone on every return path. SIGHUP, SIGINT and SIGTERM wait until it is undone and then end the process, and the press is skipped if it has not been sent yet. A process stopped with SIGKILL leaves the app believing it is active until its next real activation or the next background shortcut sent to it.
 
 ## An alert's shadow is a window
 

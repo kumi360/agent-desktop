@@ -27,8 +27,7 @@ use clap::{CommandFactory, FromArgMatches};
 use cli::{Cli, Commands};
 use cli_args::sandbox::SandboxActionCli;
 use cli_args::skills::SkillsAction;
-use std::io::{BufWriter, Write};
-use std::process::ExitCode;
+use std::{io::BufWriter, io::Write, process::ExitCode};
 
 const EXIT_INVALID_ARGS: u8 = 2;
 
@@ -365,6 +364,7 @@ fn emit_response(response: &impl serde::Serialize) -> std::io::Result<()> {
 fn build_adapter() -> impl agent_desktop_core::PlatformAdapter {
     #[cfg(target_os = "macos")]
     {
+        agent_desktop_macos::clean_up_on_signals();
         agent_desktop_macos::MacOSAdapter::new()
     }
 

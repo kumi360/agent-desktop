@@ -235,6 +235,17 @@ impl SystemOps for MacOSAdapter {
         )
     }
 
+    fn window_receives_app_keys(
+        &self,
+        window: &WindowInfo,
+        deadline: Deadline,
+    ) -> Result<bool, AdapterError> {
+        crate::system::window::window_ax_state::holds_app_focus(
+            window,
+            crate::tree::locator_deadline::from_operation(deadline)?,
+        )
+    }
+
     fn press_key_for_app(
         &self,
         process: ProcessIdentity,

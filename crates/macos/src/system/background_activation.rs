@@ -6,10 +6,10 @@
 //! its own queue. Posting that event to one process enables its menus while the
 //! workspace keeps the same frontmost app, and the matching event undoes it.
 
-use agent_desktop_core::{AdapterError, Deadline};
+use agent_desktop_core::{AdapterError, Deadline, DeliverySemantics, ErrorCode};
 use std::time::{Duration, Instant};
 
-use crate::system::process::process_identity::ProcessIdentity;
+use crate::system::process::{interrupt::SignalHold, process_identity::ProcessIdentity};
 
 const ACTIVATION_LIMIT: Duration = Duration::from_millis(250);
 const REFRESH_LIMIT: Duration = Duration::from_millis(1500);
@@ -20,53 +20,63 @@ const DELIVERY_SETTLE: Duration = Duration::from_millis(60);
 /// Holds a background app in its active state until dropped.
 pub(crate) struct BackgroundActivation {
     identity: ProcessIdentity,
+    _hold: SignalHold,
 }
 
 impl BackgroundActivation {
     /// Returns `None` when the app already is the frontmost app, which needs no
     /// help and must not be told it became inactive afterwards.
+    ///
+    /// Nothing is delivered here, so every failure is safe to retry.
     pub(crate) fn begin(
+        identity: ProcessIdentity,
+        deadline: Deadline,
+    ) -> Result<Option<Self>, AdapterError> {
+        Self::try_begin(identity, deadline)
+            .map_err(|error| error.with_disposition(DeliverySemantics::not_delivered()))
+    }
+
+    fn try_begin(
         identity: ProcessIdentity,
         deadline: Deadline,
     ) -> Result<Option<Self>, AdapterError> {
         if owns_front(identity.pid(), deadline)? {
             return Ok(None);
         }
+        let hold = SignalHold::begin();
         if !post(identity, true) {
             tracing::debug!("background activation event was not posted");
             return Ok(None);
         }
-        let activation = Self { identity };
+        let activation = Self {
+            identity,
+            _hold: hold,
+        };
         poll_until(deadline, ACTIVATION_LIMIT, POLL_PAUSE, || {
             believes_active(identity.pid(), deadline)
         })?;
         Ok(Some(activation))
     }
-
-    /// Waits until `ready` holds. AppKit revalidates menu items after an event
-    /// and at most about once a second, so each pass posts another harmless one.
-    pub(crate) fn refresh_until(
-        &self,
-        deadline: Deadline,
-        mut ready: impl FnMut() -> Result<bool, AdapterError>,
-    ) -> Result<bool, AdapterError> {
-        poll_until(deadline, REFRESH_LIMIT, REFRESH_PAUSE, || {
-            if ready()? {
-                return Ok(true);
-            }
-            post(self.identity, true);
-            Ok(false)
-        })
-    }
 }
 
+/// Waits until `ready` holds. An app that just became active revalidates its
+/// menu items on its own, but at most about once a second.
+pub(crate) fn menus_refreshed(
+    deadline: Deadline,
+    ready: impl FnMut() -> Result<bool, AdapterError>,
+) -> Result<bool, AdapterError> {
+    poll_until(deadline, REFRESH_LIMIT, REFRESH_PAUSE, ready)
+}
+
+/// Undoes the activation. The app was in the background when it began, so an
+/// unreadable workspace is no reason to leave it believing it is active.
 impl Drop for BackgroundActivation {
     fn drop(&mut self) {
         std::thread::sleep(DELIVERY_SETTLE);
-        let Ok(deadline) = Deadline::after(1_000) else {
-            return;
-        };
-        if matches!(owns_front(self.identity.pid(), deadline), Ok(false)) {
+        let owns_front = Deadline::after(1_000)
+            .and_then(|deadline| owns_front(self.identity.pid(), deadline))
+            .unwrap_or(false);
+        if !owns_front {
             post(self.identity, false);
         }
     }
@@ -96,6 +106,12 @@ fn poll_until(
 ) -> Result<bool, AdapterError> {
     let end = Instant::now() + deadline.remaining_slice(limit)?;
     loop {
+        if SignalHold::interrupted() {
+            return Err(AdapterError::new(
+                ErrorCode::ActionFailed,
+                "The command was interrupted before anything was pressed",
+            ));
+        }
         if ready()? {
             return Ok(true);
         }
