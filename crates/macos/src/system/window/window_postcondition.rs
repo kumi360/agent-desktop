@@ -32,7 +32,8 @@ pub(crate) fn wait_for_size(
     expected: Rect,
     deadline: Deadline,
 ) -> Result<(), AdapterError> {
-    let mut last: Option<(Rect, std::time::Instant)> = None;
+    let mut latest = None;
+    let mut resting: Option<(Rect, std::time::Instant)> = None;
     wait_until(deadline, || {
         let Some(actual) = bounds(element, deadline)? else {
             return Ok(false);
@@ -41,18 +42,19 @@ pub(crate) fn wait_for_size(
             return Ok(true);
         }
         let now = std::time::Instant::now();
-        let since = last
-            .filter(|(seen, _)| geometry_matches(actual, *seen, false))
-            .map_or(now, |(_, since)| since);
-        last = Some((actual, since));
+        latest = Some(actual);
+        let (size, since) = resting
+            .filter(|(size, _)| geometry_matches(actual, *size, false))
+            .unwrap_or((actual, now));
+        resting = Some((size, since));
         let changed = before.is_some_and(|before| !geometry_matches(actual, before, false));
         if changed && now.duration_since(since) >= SIZE_REFUSED_AFTER {
             return Err(size_not_reached(ErrorCode::ActionFailed, actual, expected));
         }
         Ok(false)
     })
-    .map_err(|error| match last {
-        Some((actual, _)) if error.code == ErrorCode::Timeout => {
+    .map_err(|error| match latest {
+        Some(actual) if error.code == ErrorCode::Timeout => {
             after_delivery(size_not_reached(ErrorCode::Timeout, actual, expected))
         }
         _ => error,

@@ -102,8 +102,9 @@ fn viewport_and_contents(area: &AXElement, deadline: Deadline) -> Option<(Rect, 
 }
 
 /// `bounds` of the scroll area without the header that stays at its top and
-/// covers the rows below it. A target inside that header keeps all of `bounds`.
-/// Only an app that is too slow to answer is an error.
+/// covers the rows below it. A target inside that header or outside the content,
+/// such as a scroll bar, keeps all of `bounds`. Only an app that is too slow to
+/// answer is an error.
 pub(crate) fn below_header(
     target: &AXElement,
     (area, bounds): (&AXElement, Rect),
@@ -117,6 +118,7 @@ pub(crate) fn below_header(
             };
             if let Some(covered) =
                 crate::tree::element_bounds::read_bounds_with_deadline(&header, instant)?
+                && is_within(target, &content, deadline)?
                 && !is_within(target, &header, deadline)?
             {
                 return Ok(without_header(bounds, covered));
@@ -125,9 +127,17 @@ pub(crate) fn below_header(
         Ok(bounds)
     };
     match read() {
-        Err(error) if error.code == ErrorCode::Timeout => Err(error),
+        Err(error) if error.code == ErrorCode::Timeout || unanswered(&error) => Err(error),
         visible => Ok(visible.unwrap_or(bounds)),
     }
+}
+
+fn unanswered(error: &AdapterError) -> bool {
+    error
+        .details
+        .as_ref()
+        .and_then(|details| details["ax_error"].as_i64())
+        == Some(i64::from(accessibility_sys::kAXErrorCannotComplete))
 }
 
 fn without_header(area: Rect, header: Rect) -> Rect {

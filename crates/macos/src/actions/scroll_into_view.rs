@@ -101,6 +101,26 @@ mod imp {
         element: &AXElement,
         deadline: Deadline,
     ) -> Result<Option<(Direction, u32)>, AdapterError> {
+        let (bounds, viewport, visible) = target_and_viewport(element, deadline)?;
+        Ok(direction_for_visibility(bounds, visible).map(|direction| {
+            let distance = half_pages_away(bounds, viewport, &direction);
+            (direction, distance)
+        }))
+    }
+
+    /// Whether the target would be in view if no table header covered it.
+    fn behind_header(element: &AXElement, deadline: Deadline) -> Result<bool, AdapterError> {
+        let (bounds, viewport, visible) = target_and_viewport(element, deadline)?;
+        Ok(direction_for_visibility(bounds, viewport).is_none()
+            && direction_for_visibility(bounds, visible).is_some())
+    }
+
+    /// The bounds of the target, of its viewport, and of the part of that
+    /// viewport no header covers.
+    fn target_and_viewport(
+        element: &AXElement,
+        deadline: Deadline,
+    ) -> Result<(Rect, Rect, Rect), AdapterError> {
         let instant = crate::tree::locator_deadline::from_operation(deadline)?;
         let bounds = crate::tree::element_bounds::read_bounds_with_deadline(element, instant)?
             .ok_or_else(|| AdapterError::new(ErrorCode::ActionFailed, "Target has no bounds"))?;
@@ -131,10 +151,7 @@ mod imp {
             )?,
             None => viewport_bounds,
         };
-        Ok(direction_for_visibility(bounds, visible).map(|direction| {
-            let distance = half_pages_away(bounds, viewport_bounds, &direction);
-            (direction, distance)
-        }))
+        Ok((bounds, viewport_bounds, visible))
     }
 
     fn opposite(one: &Direction, other: &Direction) -> bool {
@@ -228,7 +245,9 @@ mod imp {
         }
         let local_end = Instant::now() + Duration::from_millis(800);
         loop {
-            if visible_through_ancestors(element, deadline).map_err(after_delivery)? {
+            let in_view = visible_through_ancestors(element, deadline).map_err(after_delivery)?;
+            let covered = in_view && behind_header(element, deadline).map_err(after_delivery)?;
+            if in_view && !covered {
                 return Ok(DeliveryOutcome::DeliveredVerified);
             }
             if deadline.is_expired() {
@@ -237,6 +256,9 @@ mod imp {
                         "verification": "scroll_visibility_not_observed",
                     }),
                 )));
+            }
+            if covered && Instant::now() >= local_end {
+                return Ok(DeliveryOutcome::NotDelivered);
             }
             if Instant::now() >= local_end {
                 return settled_scroll_outcome(before, element_bounds(element, deadline));
