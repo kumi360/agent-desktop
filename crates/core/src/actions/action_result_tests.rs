@@ -46,6 +46,23 @@ fn satisfied_without_delivery_is_successful_and_safe_to_repeat() {
 }
 
 #[test]
+fn a_scroll_with_nothing_to_scroll_succeeds_without_claiming_delivery() {
+    let result = ActionResult::from_execution(
+        &Action::Scroll(crate::Direction::Down, 3),
+        vec![ActionStep::skipped("NothingToScroll")],
+    );
+
+    assert_eq!(
+        serde_json::to_value(result).unwrap(),
+        serde_json::json!({
+            "action": "scroll",
+            "steps": [{ "label": "NothingToScroll", "outcome": "skipped" }],
+            "disposition": { "delivery": "not_delivered", "retry": "safe" },
+        })
+    );
+}
+
+#[test]
 fn verification_cannot_turn_a_no_op_into_claimed_delivery() {
     let result = ActionResult::satisfied_without_delivery("check").with_verified_delivery();
 

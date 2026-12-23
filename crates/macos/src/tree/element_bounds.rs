@@ -256,6 +256,86 @@ mod tests {
             None
         );
     }
+
+    /// Snapshot walks fold from the window inwards; the live checks climb from
+    /// the element outwards. Both must land on the same visible area.
+    #[test]
+    fn a_sheet_or_popover_is_never_cut_by_the_window_behind_it() {
+        let window = Some(rect(100.0, 400.0));
+        let shapes = [
+            ("wider than the window", rect(50.0, 600.0)),
+            ("partly outside", rect(450.0, 200.0)),
+            ("fully outside", rect(900.0, 100.0)),
+            ("inside", rect(150.0, 100.0)),
+        ];
+        for role in ["AXSheet", "AXPopover"] {
+            assert!(has_own_surface(role) && clips_descendants(role));
+            for (case, bounds) in shapes {
+                let own = Some(bounds);
+                assert_eq!(clipped_viewport(window, role, own), own, "{role} {case}");
+                assert_eq!(clipped_viewport(None, role, own), own, "{role} {case}");
+            }
+            assert_eq!(clipped_viewport(window, role, None), None, "{role}");
+        }
+        for role in ["AXWindow", "AXScrollArea", "AXWebArea"] {
+            assert!(!has_own_surface(role), "{role} stays limited by its window");
+            assert_eq!(
+                clipped_viewport(window, role, Some(rect(50.0, 600.0))),
+                window,
+                "{role}"
+            );
+        }
+    }
+
+    #[test]
+    fn containers_inside_a_sheet_still_limit_its_controls() {
+        let sheet = clipped_viewport(Some(rect(100.0, 400.0)), "AXSheet", Some(rect(50.0, 600.0)));
+        let list = clipped_viewport(sheet, "AXScrollArea", Some(rect(520.0, 200.0)));
+        assert_eq!(list, Some(rect(520.0, 130.0)));
+        assert_eq!(
+            crate::tree::state_reader::offscreen(Some(rect(560.0, 60.0)), list),
+            Some(false)
+        );
+        assert_eq!(
+            crate::tree::state_reader::offscreen(Some(rect(200.0, 50.0)), list),
+            Some(true)
+        );
+        assert_eq!(
+            clipped_viewport(list, "AXPopover", Some(rect(700.0, 100.0))),
+            Some(rect(700.0, 100.0))
+        );
+        let gone = clipped_viewport(sheet, "AXScrollArea", Some(rect(900.0, 50.0)));
+        assert_eq!(gone.map(|area| area.width), Some(0.0));
+    }
+
+    #[test]
+    fn climbing_outwards_cuts_the_same_area_as_walking_inwards() {
+        let window = Some(rect(100.0, 400.0));
+        assert_eq!(within(window, None), window);
+        assert_eq!(
+            within(window, Some(rect(450.0, 200.0))),
+            Some(rect(450.0, 50.0))
+        );
+        assert_eq!(within(None, Some(rect(450.0, 200.0))), None);
+        assert_eq!(
+            within(window, Some(rect(900.0, 50.0))).map(|area| area.width),
+            Some(0.0)
+        );
+        for (outer, inner) in [
+            (rect(150.0, 200.0), rect(300.0, 200.0)),
+            (rect(50.0, 80.0), rect(110.0, 50.0)),
+            (rect(150.0, 100.0), rect(400.0, 50.0)),
+        ] {
+            let inwards = clipped_viewport(
+                clipped_viewport(window, "AXScrollArea", Some(outer)),
+                "AXScrollArea",
+                Some(inner),
+            );
+            let outwards = within(window, within(Some(outer), within(Some(inner), None)));
+            assert_eq!(inwards, outwards);
+        }
+    }
+
     /// A menu item's `AXTopLevelUIElement` is the menu bar, whose 29-point height
     /// clips every open menu item. A window-less element therefore reports no
     /// clipping viewport rather than a wrong one.

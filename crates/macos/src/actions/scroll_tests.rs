@@ -112,3 +112,28 @@ fn an_inert_page_scroll_names_the_headed_wheel_and_keeps_its_uncertain_outcome()
             .is_none_or(|text| !text.contains("--headed"))
     );
 }
+
+/// A process that is gone answers nothing. That must surface as an error, never
+/// as an empty list or as "nothing to scroll". Pids above 99998 do not exist.
+#[test]
+fn an_unreachable_app_is_an_error_not_an_empty_answer() {
+    let gone = crate::tree::element_for_pid(999_983);
+    let deadline = agent_desktop_core::Deadline::after(1_000).unwrap();
+
+    assert!(crate::actions::scroll_read::boolean(&gone, "AXEnabled", deadline).is_err());
+    let scrolled = super::ax_scroll(
+        &gone,
+        &Direction::Down,
+        1,
+        agent_desktop_core::InteractionPolicy::headless(),
+        deadline,
+    );
+    assert!(scrolled.is_err());
+    let children = crate::tree::properties::attributes::copy_ax_array_prefix_result(
+        &gone,
+        "AXChildren",
+        8,
+        crate::tree::locator_deadline::from_operation(deadline).unwrap(),
+    );
+    assert!(children.is_err());
+}
