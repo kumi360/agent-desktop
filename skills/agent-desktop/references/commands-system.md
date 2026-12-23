@@ -192,7 +192,7 @@ agent-desktop session end "$AGENT_DESKTOP_SESSION"
 
 ### Cursor overlay
 
-`cursor-overlay enable` draws an agent cursor and ripple for actions. It affects presentation only. `enable` returns `data.rendered`: `false` means the setting was saved but nothing was drawn. `session start --cursor` enables it at start. `agent-desktop cursor-overlay enable --help` lists the style, image and motion flags with their ranges and defaults. Settings persist in the session and in per-agent profiles. After an upgrade, run `cursor-overlay disable`, then `enable`, to restart the renderer with the new settings.
+`cursor-overlay enable` draws an agent cursor and ripple for actions. It affects presentation only. `enable` returns `data.rendered`: `false` means the setting was saved but nothing was drawn. `session start --cursor` enables it at start. `agent-desktop cursor-overlay enable --help` lists the style, image and motion flags with their ranges and defaults. Settings persist in the session and in per-agent profiles. Without a session, `enable` and `disable` set the user's default cursor for every command that names no session. That default keeps the style but never a `--label`, so one task's caption cannot appear on another task's actions. After an upgrade, run `cursor-overlay disable`, then `enable`, to restart the renderer with the new settings.
 
 On macOS:
 

@@ -76,7 +76,8 @@ fn nothing_to_tear_down(error: &agent_desktop_core::AdapterError) -> bool {
 }
 
 /// Without a session, `cursor-overlay` sets the ambient cursor that every
-/// session-less command draws with, and remembers it for the user.
+/// session-less command draws with, and remembers it for the user. A label
+/// belongs to one session's task, so it is not kept here.
 fn ambient(
     args: CursorOverlayArgs,
     adapter: &dyn PlatformAdapter,
@@ -91,7 +92,7 @@ fn ambient(
                     "Run `session start --multi-agent`, then pass its id with --session.",
                 ));
             }
-            let config = args.to_core()?;
+            let config = args.to_core()?.without_label();
             agent_desktop_core::save_ambient_config(&config)?;
             let control = CursorOverlayControl::enable(id.to_owned(), config.style().clone())
                 .with_motion(config.motion().clone());

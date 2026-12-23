@@ -29,7 +29,8 @@ fn a_saved_disable_turns_the_ambient_cursor_off_and_enable_restores_it() {
     assert!(!ambient_active());
     let labelled = CursorOverlayConfig::enabled(Some("Nimbus".into()), 6).unwrap();
     save_ambient_config(&labelled).unwrap();
-    assert_eq!(ambient_config().label(), Some("Nimbus"));
+    assert!(ambient_config().is_enabled());
+    assert_eq!(ambient_config().label(), None);
     assert!(ambient_active());
 }
 

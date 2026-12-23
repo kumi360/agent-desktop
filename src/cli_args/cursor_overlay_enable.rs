@@ -9,7 +9,7 @@ pub(crate) struct CursorOverlayEnableArgs {
     pub multi_agent: bool,
     #[arg(
         long,
-        help = "Show caller-authored intent text beside the cursor overlay"
+        help = "Show caller-authored intent text beside the session's cursor overlay; ignored without a session"
     )]
     pub label: Option<String>,
     #[arg(

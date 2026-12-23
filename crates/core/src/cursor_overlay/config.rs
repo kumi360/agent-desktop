@@ -50,6 +50,12 @@ impl CursorOverlayConfig {
         &self.motion
     }
 
+    /// Drops the fixed label, so only each action's own narration is drawn.
+    pub fn without_label(mut self) -> Self {
+        self.label = None;
+        self
+    }
+
     pub fn with_multi_agent(mut self, enabled: bool) -> Self {
         self.multi_agent = enabled;
         self

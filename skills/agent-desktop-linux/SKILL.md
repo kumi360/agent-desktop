@@ -152,7 +152,7 @@ agent-desktop cursor-overlay disable --session "$session_id"
 agent-desktop session end "$session_id"
 ```
 
-Without a session, `cursor-overlay enable` and `disable` return `INVALID_ARGS`.
+Without a session, `cursor-overlay enable` and `disable` set the default cursor for commands that name no session. A `--label` is kept only with a session.
 
 On X11 and supported Wayland desktops, the session cursor stays visible between steps. The Codex cursor has a soft glow when a compositor is active. Without one, X11 draws the purple arrow and white rim alone. PangoCairo and a system font let the overlay display a black label before each narrated action. If the label cannot be drawn, the cursor still moves without it. Control names and selected options are visible in the label. Typing labels omit the text you enter.
 

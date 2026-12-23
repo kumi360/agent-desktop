@@ -14,11 +14,10 @@ pub(super) fn narration(entry: &RefEntry, action: &Action) -> String {
         .as_deref()
         .map(str::trim)
         .filter(|app| !app.is_empty());
-    let described = name
-        .is_none()
-        .then(|| unnamed(&entry.identity.role, app))
-        .flatten();
-    let target = name.as_deref().or(described.as_deref()).or(app);
+    let role = entry.identity.role.trim().to_ascii_lowercase();
+    let place = name.as_deref().or(app);
+    let described = name.is_none().then(|| unnamed(&role, app)).flatten();
+    let target = name.as_deref().or(described.as_deref());
     let phrase = |verb: &str| match target {
         Some(target) => format!("{verb} {target}"),
         None => verb.to_owned(),
@@ -27,8 +26,9 @@ pub(super) fn narration(entry: &RefEntry, action: &Action) -> String {
         Action::Click => phrase("Clicking"),
         Action::DoubleClick => phrase("Double-clicking"),
         Action::RightClick => phrase("Right-clicking"),
-        Action::TripleClick => phrase("Selecting the line in"),
-        Action::TypeText(_) => into("Typing", target),
+        Action::TripleClick => within("Selecting the line", "in", place),
+        Action::TypeText(_) => within("Typing", "into", place),
+        Action::SetValue(_) if is_text(&role) => within("Typing", "into", place),
         Action::SetValue(_) => phrase("Setting"),
         Action::Clear => phrase("Clearing"),
         Action::SetFocus => phrase("Focusing"),
@@ -38,16 +38,25 @@ pub(super) fn narration(entry: &RefEntry, action: &Action) -> String {
         Action::Toggle => phrase("Switching"),
         Action::Check => phrase("Turning on"),
         Action::Uncheck => phrase("Turning off"),
-        Action::Scroll(direction, _) => scrolling(direction, target),
+        Action::Scroll(direction, _) => scrolling(direction, place),
         Action::ScrollTo => phrase("Scrolling to"),
-        Action::PressKey(_) | Action::KeyDown(_) | Action::KeyUp(_) => phrase("Pressing keys in"),
+        Action::PressKey(_) | Action::KeyDown(_) | Action::KeyUp(_) => {
+            within("Pressing keys", "in", place)
+        }
         Action::Hover => phrase("Pointing at"),
         Action::Drag(_) => phrase("Dragging"),
     }
 }
 
-fn into(verb: &str, target: Option<&str>) -> String {
-    target.map_or_else(|| verb.to_owned(), |target| format!("{verb} into {target}"))
+fn within(verb: &str, preposition: &str, place: Option<&str>) -> String {
+    place.map_or_else(
+        || verb.to_owned(),
+        |place| format!("{verb} {preposition} {place}"),
+    )
+}
+
+fn is_text(role: &str) -> bool {
+    matches!(role, "textfield" | "textarea" | "searchfield")
 }
 
 fn scrolling(direction: &Direction, target: Option<&str>) -> String {
@@ -74,11 +83,12 @@ fn element_name(entry: &RefEntry) -> Option<String> {
 }
 
 /// An element with no name is described by what kind of control it is, such
-/// as "the menu button in TextEdit", so the label says what will be pressed
-/// rather than only which app. Text fields and containers keep the app name:
-/// "Typing into TextEdit" already says where the text goes.
+/// as "the menu button in TextEdit". The app name alone would read as if the
+/// step acts on the whole app: "Clearing TextEdit".
 fn unnamed(role: &str, app: Option<&str>) -> Option<String> {
-    let kind = match role.trim().to_ascii_lowercase().as_str() {
+    let kind = match role {
+        "textfield" | "textarea" => "text field",
+        "searchfield" => "search field",
         "button" => "button",
         "menubutton" => "menu button",
         "popupbutton" => "pop-up menu",
@@ -90,7 +100,7 @@ fn unnamed(role: &str, app: Option<&str>) -> Option<String> {
         "combobox" => "combo box",
         "menuitem" => "menu item",
         "image" => "image",
-        _ => return None,
+        _ => return app.map(|app| format!("an item in {app}")),
     };
     Some(match app {
         Some(app) => format!("the {kind} in {app}"),

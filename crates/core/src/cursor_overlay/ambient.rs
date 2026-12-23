@@ -70,6 +70,8 @@ fn preference_path() -> Option<PathBuf> {
         .map(|root| root.join(PREFERENCE_FILE))
 }
 
+/// A saved label is ignored: the preference outlives the task it was written
+/// for, so its text would caption unrelated actions in every later one.
 fn saved_preference() -> Option<CursorOverlayConfig> {
     let path = preference_path()?;
     let bytes =
@@ -77,7 +79,7 @@ fn saved_preference() -> Option<CursorOverlayConfig> {
     serde_json::from_slice::<CursorOverlayConfig>(&bytes)
         .ok()
         .and_then(|config| config.validated().ok())
-        .map(|config| config.with_multi_agent(false))
+        .map(|config| config.with_multi_agent(false).without_label())
 }
 
 #[cfg(test)]

@@ -83,6 +83,6 @@ fn field_narration_never_echoes_the_value_being_entered() {
     );
     assert_eq!(
         narration(&field, &Action::SetValue(text.into())),
-        "Setting Notes"
+        "Typing into Notes"
     );
 }

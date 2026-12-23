@@ -165,7 +165,7 @@ pub(crate) struct PressArgs {
     #[arg(
         long = "window-id",
         help = "Target the application instance that owns this window (from list-windows); \
-                use it when several instances share one name"
+                without --headed the key is refused when another window would receive it"
     )]
     #[serde(default)]
     pub window_id: Option<String>,

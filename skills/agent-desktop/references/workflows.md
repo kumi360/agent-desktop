@@ -88,7 +88,8 @@ agent-desktop list-windows --app "TextEdit"
 
 - A document that already has a file saves at once and opens no sheet. Check the file or the window title.
 - The name field takes a file name, not a path. The document is saved in the folder the sheet shows.
-- With several documents open, use `press cmd+s --window-id w-123`, so the save cannot reach another document.
+- With several documents open, use `press cmd+s --window-id w-123`, so the key cannot reach another document. An app that autosaves, such as TextEdit, can still write its other edited documents at the same moment.
+- To cancel the sheet, click its Cancel button or use `press cmd+.`. A background `press escape` does not close it.
 - `press` reports `delivered_unverified`. An open sheet, a new title or a changed file is the proof.
 
 ## Dialogs, sheets and alerts
