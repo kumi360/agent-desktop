@@ -269,3 +269,7 @@ mod tests {
         assert_eq!(settled(Ok(Some(true))).unwrap(), Some(true));
     }
 }
+
+#[cfg(all(test, target_os = "macos"))]
+#[path = "window_resize_tests.rs"]
+mod resize_tests;

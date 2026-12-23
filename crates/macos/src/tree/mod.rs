@@ -18,6 +18,9 @@ pub(crate) mod renderer_probe;
 pub(crate) mod resolve;
 pub(crate) mod roles;
 pub(crate) mod shell_surface;
+#[cfg(all(test, target_os = "macos"))]
+#[path = "simulated_tree_tests.rs"]
+pub(crate) mod simulated_tree;
 pub(crate) mod state_reader;
 pub(crate) mod surface_inventory;
 pub(crate) mod surface_read;

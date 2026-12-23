@@ -172,3 +172,7 @@ fn post(identity: ProcessIdentity, active: bool) -> bool {
 #[cfg(test)]
 #[path = "background_activation_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "stop_signal_tests.rs"]
+mod stop_signal_tests;

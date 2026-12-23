@@ -348,3 +348,7 @@ fn ensure_budget(deadline: Deadline, delivery_started: bool) -> Result<(), Adapt
 #[cfg(test)]
 #[path = "scroll_tests.rs"]
 mod tests;
+
+#[cfg(all(test, target_os = "macos"))]
+#[path = "scroll_list_tests.rs"]
+pub(crate) mod list_tests;

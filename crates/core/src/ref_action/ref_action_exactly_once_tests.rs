@@ -152,6 +152,11 @@ impl ActionOps for DispatchGuardAdapter {
                 "post-dispatch verification failed",
             ));
         }
+        if self.mode == "menu_item_unanswered" {
+            return Err(AdapterError::timeout("the menu item did not answer")
+                .with_details(serde_json::json!({ "kind": self.mode }))
+                .with_disposition(crate::DeliverySemantics::not_delivered()));
+        }
         let result = ActionResult::delivered_unverified("click");
         if self.mode == "ambiguous" {
             return Ok(result.with_details(serde_json::json!({ "mechanism": "AXPress" })));
@@ -265,6 +270,16 @@ fn dispatch_failure_is_returned_without_repeating_the_action() {
     let adapter = DispatchGuardAdapter::new("dispatch_error", 0);
     let err = execute(&adapter, 500).unwrap_err();
     assert_eq!(err.code, ErrorCode::ActionFailed);
+    assert_eq!(adapter.dispatch_calls.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn an_unanswered_menu_item_is_not_tried_again_by_itself() {
+    let adapter = DispatchGuardAdapter::new("menu_item_unanswered", 0);
+    let err = execute(&adapter, 2_000).unwrap_err();
+    assert_eq!(err.code, ErrorCode::Timeout);
+    assert_eq!(err.disposition, crate::DeliverySemantics::not_delivered());
+    assert_eq!(err.details.unwrap()["kind"], "menu_item_unanswered");
     assert_eq!(adapter.dispatch_calls.load(Ordering::SeqCst), 1);
 }
 

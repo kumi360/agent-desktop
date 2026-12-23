@@ -180,6 +180,10 @@ fn read_error(attribute: &str, error: i32) -> AdapterError {
     .with_details(serde_json::json!({ "attribute": attribute, "ax_error": error }))
 }
 
+#[cfg(all(test, target_os = "macos"))]
+#[path = "sheet_clipping_tests.rs"]
+mod sheet_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;

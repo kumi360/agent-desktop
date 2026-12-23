@@ -342,6 +342,14 @@ pub(crate) use imp::{direction_for_visibility, rect_has_area, scroll_effect_obse
 mod tests;
 
 #[cfg(all(test, target_os = "macos"))]
+#[path = "scroll_to_target_tests.rs"]
+mod target_tests;
+
+#[cfg(all(test, target_os = "macos"))]
+#[path = "scroll_header_tests.rs"]
+mod header_tests;
+
+#[cfg(all(test, target_os = "macos"))]
 mod evidence_tests {
     #[test]
     fn missing_window_is_not_verified_visibility() {
