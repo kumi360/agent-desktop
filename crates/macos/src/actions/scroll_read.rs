@@ -53,6 +53,18 @@ pub(crate) fn string(
     result.map_err(|error| read_error(attribute, error))
 }
 
+pub(crate) fn boolean(
+    element: &AXElement,
+    attribute: &str,
+    deadline: Deadline,
+) -> Result<Option<bool>, AdapterError> {
+    prepare(element, deadline)?;
+    let result =
+        crate::tree::properties::attributes::copy_bool_attr_result(element, attribute, deadline);
+    deadline.ensure_remaining()?;
+    result.map_err(|error| read_error(attribute, error))
+}
+
 pub(crate) fn number(
     element: &AXElement,
     attribute: &str,

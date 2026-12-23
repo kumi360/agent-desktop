@@ -6,37 +6,43 @@ use crate::tree::AXElement;
 
 const MAX_SCROLL_AMOUNT: u32 = 1_000;
 
+/// The mechanism that scrolled and whether movement was verified, or `None` when
+/// the scroll bar is disabled because all content already fits. The value of a
+/// disabled bar can still be written, so a changed value would prove nothing.
 pub(crate) fn ax_scroll(
     element: &AXElement,
     direction: &Direction,
     amount: u32,
     policy: InteractionPolicy,
     deadline: Deadline,
-) -> Result<(StepMechanism, bool), AdapterError> {
+) -> Result<Option<(StepMechanism, bool)>, AdapterError> {
     validate_amount(amount)?;
     let scroll_area = find_scroll_area(element, deadline)?;
     let target = scroll_area.as_ref().unwrap_or(element);
     if policy.is_headed() {
         physical_wheel(target, direction, amount, deadline)?;
-        return Ok((StepMechanism::PhysicalSynthetic, false));
+        return Ok(Some((StepMechanism::PhysicalSynthetic, false)));
     }
     let (bar_attribute, increment_action) = scroll_bar_action(direction);
 
     if let Some(bar) = crate::actions::scroll_read::element(target, bar_attribute, deadline)? {
+        if crate::actions::scroll_read::boolean(&bar, "AXEnabled", deadline)? == Some(false) {
+            return Ok(None);
+        }
         if perform_repeated_action(&bar, increment_action, amount, deadline)? {
-            return Ok((StepMechanism::SemanticApi, false));
+            return Ok(Some((StepMechanism::SemanticApi, false)));
         }
         if try_value_shift(&bar, direction, amount, deadline)? {
-            return Ok((StepMechanism::SemanticApi, true));
+            return Ok(Some((StepMechanism::SemanticApi, true)));
         }
         if try_sub_elements(&bar, direction, amount, deadline)? {
-            return Ok((StepMechanism::SemanticApi, false));
+            return Ok(Some((StepMechanism::SemanticApi, false)));
         }
     }
     if perform_repeated_action(target, page_action(direction), amount, deadline)
         .map_err(offer_headed)?
     {
-        return Ok((StepMechanism::SemanticApi, false));
+        return Ok(Some((StepMechanism::SemanticApi, false)));
     }
     Err(AdapterError::new(
         ErrorCode::ActionNotSupported,

@@ -88,7 +88,7 @@ agent-desktop list-windows --app "TextEdit"
 
 - A document that already has a file saves at once and opens no sheet. Check the file or the window title.
 - The name field takes a file name, not a path. The document is saved in the folder the sheet shows.
-- Compare the new window title with the name you set. A click that returns `ok` does not prove the name was kept: TextEdit has on rare occasions saved under a name taken from the text, in its iCloud folder. If the title differs, treat the save as failed and find that file before you retry.
+- Compare the new window title with the name you set. A click that returns `ok` does not prove the name was kept: when a new document already has text, TextEdit often moves the file to its iCloud folder under a name taken from that text. To prevent this, save the empty document first, then type and press `cmd+s` again. Always check the file on disk. If the name differs, find that file before you retry.
 - The sheet can show `Documents` for a folder in iCloud. If the location matters, check that the file is on the path you expect.
 - A command that was stopped by a signal prints nothing, even if its key had already gone out. Check the window before you repeat it.
 - While a sheet is open, `--window-id` takes the document window's id. The key goes to the sheet.

@@ -134,18 +134,19 @@ mod imp {
             }
 
             Action::Scroll(direction, amount) => {
-                let (mechanism, verified) = crate::actions::scroll::ax_scroll(
+                let scrolled = crate::actions::scroll::ax_scroll(
                     el,
                     direction,
                     *amount,
                     request.policy,
                     deadline,
                 )?;
-                steps.push(
-                    ActionStep::succeeded("Scroll")
+                steps.push(match scrolled {
+                    Some((mechanism, verified)) => ActionStep::succeeded("Scroll")
                         .with_mechanism(mechanism)
                         .with_verified(verified),
-                );
+                    None => ActionStep::skipped("NothingToScroll"),
+                });
             }
 
             Action::Check => {

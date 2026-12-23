@@ -61,7 +61,7 @@ mod imp {
                         "Target has no ancestor to scroll",
                     ))
                 })?;
-            crate::actions::scroll::ax_scroll(
+            let scrolled = crate::actions::scroll::ax_scroll(
                 &parent,
                 &direction,
                 1,
@@ -69,6 +69,12 @@ mod imp {
                 deadline,
             )
             .map_err(|error| delivery.annotate(error))?;
+            if scrolled.is_none() {
+                return Err(delivery.annotate(AdapterError::new(
+                    ErrorCode::ActionFailed,
+                    "Target is outside a scroll area that has nothing to scroll",
+                )));
+            }
             delivery.mark_delivered();
         }
         Err(AdapterError::new(
