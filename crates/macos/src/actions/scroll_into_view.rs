@@ -112,7 +112,7 @@ mod imp {
             ViewportSeed::Target => found,
             ViewportSeed::Parent => enclosing_scroll_area(element, deadline)?,
         };
-        let viewport = match scroll_area {
+        let viewport = match scroll_area.clone() {
             Some(viewport) => viewport,
             None => require_window(crate::tree::surface_read::element(
                 element, "AXWindow", instant,
@@ -123,12 +123,18 @@ mod imp {
                 .ok_or_else(|| {
                     AdapterError::new(ErrorCode::ActionFailed, "Target viewport has no bounds")
                 })?;
-        Ok(
-            direction_for_visibility(bounds, viewport_bounds).map(|direction| {
-                let distance = half_pages_away(bounds, viewport_bounds, &direction);
-                (direction, distance)
-            }),
-        )
+        let visible = match &scroll_area {
+            Some(area) => crate::actions::scroll_read::below_header(
+                element,
+                (area, viewport_bounds),
+                deadline,
+            )?,
+            None => viewport_bounds,
+        };
+        Ok(direction_for_visibility(bounds, visible).map(|direction| {
+            let distance = half_pages_away(bounds, viewport_bounds, &direction);
+            (direction, distance)
+        }))
     }
 
     fn opposite(one: &Direction, other: &Direction) -> bool {

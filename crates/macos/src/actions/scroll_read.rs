@@ -101,6 +101,66 @@ fn viewport_and_contents(area: &AXElement, deadline: Deadline) -> Option<(Rect, 
     (!contents.is_empty()).then_some((viewport, contents))
 }
 
+/// `bounds` of the scroll area without the header that stays at its top and
+/// covers the rows below it. A target inside that header keeps all of `bounds`.
+/// Only an app that is too slow to answer is an error.
+pub(crate) fn below_header(
+    target: &AXElement,
+    (area, bounds): (&AXElement, Rect),
+    deadline: Deadline,
+) -> Result<Rect, AdapterError> {
+    let read = || -> Result<Rect, AdapterError> {
+        let instant = crate::tree::locator_deadline::from_operation(deadline)?;
+        for content in elements(area, "AXContents", deadline)? {
+            let Some(header) = element(&content, "AXHeader", deadline)? else {
+                continue;
+            };
+            if let Some(covered) =
+                crate::tree::element_bounds::read_bounds_with_deadline(&header, instant)?
+                && !is_within(target, &header, deadline)?
+            {
+                return Ok(without_header(bounds, covered));
+            }
+        }
+        Ok(bounds)
+    };
+    match read() {
+        Err(error) if error.code == ErrorCode::Timeout => Err(error),
+        visible => Ok(visible.unwrap_or(bounds)),
+    }
+}
+
+fn without_header(area: Rect, header: Rect) -> Rect {
+    let top = header.y + header.height - BORDER_OVERLAP;
+    let bottom = area.y + area.height;
+    if header.y > area.y + BORDER_OVERLAP || top <= area.y || top >= bottom {
+        return area;
+    }
+    Rect {
+        y: top,
+        height: bottom - top,
+        ..area
+    }
+}
+
+fn is_within(
+    target: &AXElement,
+    container: &AXElement,
+    deadline: Deadline,
+) -> Result<bool, AdapterError> {
+    let mut current = Some(target.clone());
+    for _ in 0..=5 {
+        let Some(candidate) = current else {
+            return Ok(false);
+        };
+        if crate::tree::same_element(&candidate, container) {
+            return Ok(true);
+        }
+        current = element(&candidate, "AXParent", deadline)?;
+    }
+    Ok(false)
+}
+
 fn ends_inside(viewport: Rect, content: Rect, direction: &Direction) -> bool {
     let beyond = match direction {
         Direction::Down => content.y + content.height - (viewport.y + viewport.height),

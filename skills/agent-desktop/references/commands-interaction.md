@@ -140,7 +140,7 @@ agent-desktop scroll-to @s8f3k2p9:e8
 
 - `scroll` moves a scroll area. Headless uses native scroll paths, but on Linux `scroll` is physical wheel input and needs `--headed` and X11 (see the Linux skill). Headed sends a physical wheel gesture where possible. Where headless moves the scroll bar, one step is at most half of what is visible, so paging down a long list skips nothing. With no safe mechanism it returns a structured error.
 - On macOS a step named `NothingToScroll` with `not_delivered` means no content was left to reveal. `delivered_unverified` means the app took the request but no movement was proven, for example at the end of a list or in a list that already fits. Stop when a new snapshot shows no new items.
-- `scroll-to` brings an element into view. Success means a re-read found it visible. It needs a ref. When only `bounds` exist, scroll the container with `scroll` or use `--headed mouse-wheel`.
+- `scroll-to` brings an element into view. Success means a re-read found it visible, and on macOS not covered by the column header of its table. It needs a ref. When only `bounds` exist, scroll the container with `scroll` or use `--headed mouse-wheel`.
 - `mouse-wheel --x --y [--dx] [--dy]` posts a raw wheel event at a screen point. Use it for canvases and custom scroll surfaces with no accessibility scroll action.
 
 ## Keyboard
