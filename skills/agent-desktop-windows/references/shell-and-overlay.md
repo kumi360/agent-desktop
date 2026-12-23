@@ -113,7 +113,7 @@ agent-desktop cursor-overlay disable
   `--label` greets once, and with `--image` it does not greet. After that,
   only an action that carries a description draws the label. Each `enable`
   and each action replaces the label text.
-- **The session cursor stays visible between steps.** After a pause, its label fades. End the session when finished.
+- **The session cursor stays visible between steps.** After a pause, its label fades. The renderer exits after 15 minutes of inactivity. End the session when finished. The new label and idle behavior still need verification on a native Windows desktop.
 - **The caret comes from the Text pattern.** After text entry, the agent's caret
   sits where the field's Text pattern places the insertion point, in a window
   of its own, and goes when the cursor sets off for somewhere else. A field

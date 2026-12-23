@@ -2,7 +2,7 @@
 //! after delivery, with more time for steps that are still in progress.
 
 use agent_desktop_core::{
-    CURSOR_NARRATION_HOLD_MS, CURSOR_THINK_DELAY_MS, CursorOverlayInstruction, CursorPhase,
+    CURSOR_NARRATION_HOLD_MS, CURSOR_QUIET_REST_MS, CursorOverlayInstruction, CursorPhase,
 };
 use std::time::{Duration, Instant};
 
@@ -51,7 +51,7 @@ impl Cues {
 
     pub(super) fn rest_due(&self, quiet_for: Duration) -> bool {
         let delay = if self.settled {
-            CURSOR_THINK_DELAY_MS
+            CURSOR_QUIET_REST_MS
         } else {
             MID_STEP_REST_MS
         };

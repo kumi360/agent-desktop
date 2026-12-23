@@ -205,8 +205,8 @@ fn apply(display: &str, control: &CursorOverlayControl) -> Result<(), AdapterErr
         }) {
             return Ok(());
         }
-        let (overlay, _) = draw::Overlay::surface(display)?;
-        motion::show(display, &overlay, control, true)?;
+        let (mut overlay, _) = draw::Overlay::surface(display)?;
+        motion::show(display, &mut overlay, control, true)?;
         overlay.retain(
             &serde_json::to_vec(&(control.session_id(), control.agent_id())).map_err(error)?,
         )?;
@@ -248,13 +248,12 @@ fn apply(display: &str, control: &CursorOverlayControl) -> Result<(), AdapterErr
             continue;
         }
         let (paint, _) = connect(display)?;
-        let overlay = draw::Overlay {
+        let mut overlay = draw::Overlay {
             connection: paint,
             window,
-            point: agent_desktop_core::Point {
-                x: f64::from(geometry.x),
-                y: f64::from(geometry.y),
-            },
+            point: draw::retained_point(&geometry),
+            screen: index,
+            inset: 0,
         };
         if control.is_disable() {
             if attrs.map_state == MapState::VIEWABLE && std::mem::take(&mut farewell_pending) {
@@ -266,7 +265,7 @@ fn apply(display: &str, control: &CursorOverlayControl) -> Result<(), AdapterErr
                 .check()
                 .map_err(error)?;
         } else {
-            motion::show(display, &overlay, control, false)?;
+            motion::show(display, &mut overlay, control, false)?;
         }
     }
     Ok(())

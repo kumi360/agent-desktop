@@ -78,6 +78,44 @@ fn visual_in(reply: &[u8], screen: usize) -> Result<u32, AdapterError> {
     ))
 }
 
+pub(super) fn upload(
+    connection: &RustConnection,
+    pixmap: u32,
+    gc: u32,
+    width: u16,
+    data: &mut [u8],
+) -> Result<(), AdapterError> {
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::{ConnectionExt, ImageFormat, ImageOrder};
+    if (connection.setup().image_byte_order == ImageOrder::LSB_FIRST)
+        != cfg!(target_endian = "little")
+    {
+        data.chunks_exact_mut(4).for_each(|pixel| pixel.reverse());
+    }
+    let stride = usize::from(width) * 4;
+    let budget = usize::from(connection.setup().maximum_request_length) * 4;
+    let rows = (budget.saturating_sub(32) / stride).max(1);
+    for (i, chunk) in data.chunks(stride * rows).enumerate() {
+        connection
+            .put_image(
+                ImageFormat::Z_PIXMAP,
+                pixmap,
+                gc,
+                width,
+                (chunk.len() / stride) as u16,
+                0,
+                (i * rows) as i16,
+                0,
+                32,
+                chunk,
+            )
+            .map_err(error)?
+            .check()
+            .map_err(error)?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 #[path = "cursor_overlay_visual_tests.rs"]
 mod tests;

@@ -20,7 +20,7 @@
 //! rendering decision answered with an error.
 
 use agent_desktop_core::{
-    CURSOR_ANNOUNCE_LEAD_MS, CURSOR_IDLE_REST_MS, CURSOR_THINK_DELAY_MS, CursorOverlayControl,
+    CURSOR_ANNOUNCE_LEAD_MS, CURSOR_IDLE_REST_MS, CURSOR_QUIET_REST_MS, CursorOverlayControl,
     CursorPhase, MAX_CURSOR_LABEL_BYTES, MAX_CURSOR_LABEL_WORDS,
 };
 
@@ -110,7 +110,7 @@ pub(crate) fn rest_ms(session: bool, quiet: bool, settled: bool) -> Option<u64> 
     match (session, quiet, settled) {
         (false, _, _) => Some(CURSOR_IDLE_REST_MS),
         (true, false, _) => None,
-        (true, true, true) => Some(CURSOR_THINK_DELAY_MS),
+        (true, true, true) => Some(CURSOR_QUIET_REST_MS),
         (true, true, false) => Some(2_500),
     }
 }

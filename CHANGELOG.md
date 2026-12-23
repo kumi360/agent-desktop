@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-* Keep the session cursor visible between actions on macOS, Windows and Linux X11. The black label previews narrated actions, wraps long names and fades during pauses. The macOS waiting spinner is gone.
+* Keep the session cursor visible between actions on macOS and Linux X11. The black label previews narrated actions, wraps long names and fades during pauses. The macOS waiting spinner is gone. The Codex cursor glows on X11 when a compositor is active.
+* Add the same preview and resting cursor to the Windows renderer. Verification on a native Windows desktop is pending.
+* Allow 450 ms before travel so the action label is readable. This also applies when typing into the same control again. In a ten-round macOS fixture comparison, median typing time rose from 124 ms to 566 ms.
 * Accept a piped target with `click -` and a sequence of headless requests with `batch -`. The interactive pipe checks the active session, permissions and target for each request.
 
 ## [1.3.1](https://github.com/vercel-labs/agent-desktop/compare/v1.3.0...v1.3.1) (2026-11-13)

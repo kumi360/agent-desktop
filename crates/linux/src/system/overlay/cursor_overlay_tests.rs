@@ -236,7 +236,7 @@ fn the_codex_dart_points_up_left_from_the_agent_point() {
 #[ignore = "needs a private X11 desktop; run through scripts/private-session.sh"]
 fn live_x11_default_cursor_is_the_purple_codex_dart_even_with_an_accent() {
     let dir = std::env::var("AGENT_DESKTOP_PRIVATE_SESSION").expect("private desktop");
-    let (oracle, _) = x11rb::connect(None).expect("independent X11 connection");
+    let (oracle, index) = x11rb::connect(None).expect("independent X11 connection");
     let mut style = agent_desktop_core::CursorOverlayStyle::default();
     style.set_accent("#00FF00".into());
     style.set_fill("#00FF00".into());
@@ -253,7 +253,7 @@ fn live_x11_default_cursor_is_the_purple_codex_dart_even_with_an_accent() {
         .reply()
         .unwrap()
         .atom;
-    let root = oracle.setup().roots[0].root;
+    let root = oracle.setup().roots[index].root;
     let window = oracle
         .query_tree(root)
         .unwrap()
@@ -271,7 +271,15 @@ fn live_x11_default_cursor_is_the_purple_codex_dart_even_with_an_accent() {
                 .is_some_and(|(id, _)| id == "codex-proof")
         })
         .expect("codex window");
-    assert_eq!(xwd_pixel(window, 6, 6, &dir), [0x65, 0x0c, 0xeb]);
+    let composited = crate::system::x11::capture::compositing::read(&oracle, index).unwrap();
+    let inset = if composited { 46 } else { 0 };
+    let hotspot = |offset: i16| {
+        let geo = oracle.get_geometry(window).unwrap().reply().unwrap();
+        assert_eq!((geo.x + offset, geo.y + offset), (200, 200));
+    };
+    hotspot(inset);
+    let fill = inset as usize + 6;
+    assert_eq!(xwd_pixel(window, fill, fill, &dir), [0x65, 0x0c, 0xeb]);
     let shape = oracle
         .shape_get_rectangles(window, SK::BOUNDING)
         .unwrap()
@@ -283,14 +291,47 @@ fn live_x11_default_cursor_is_the_purple_codex_dart_even_with_an_accent() {
             .iter()
             .any(|r| x >= r.x && y >= r.y && x < r.x + r.width as i16 && y < r.y + r.height as i16)
     };
-    assert!(
-        covers(6, 6) && covers(1, 1),
-        "the dart and its tip are shown"
-    );
-    assert!(
-        !covers(15, 0) && !covers(0, 15) && !covers(15, 15),
-        "corners are cut away"
-    );
+    if composited {
+        let argb = |x, y| {
+            let image = oracle
+                .get_image(ImageFormat::Z_PIXMAP, window, x, y, 1, 1, u32::MAX)
+                .unwrap()
+                .reply()
+                .unwrap();
+            let bytes = image.data.try_into().unwrap();
+            if oracle.setup().image_byte_order == ImageOrder::LSB_FIRST {
+                u32::from_le_bytes(bytes)
+            } else {
+                u32::from_be_bytes(bytes)
+            }
+        };
+        assert_eq!(argb(0, 0), 0, "transparent outside the glow");
+        assert_eq!(
+            argb(40, 52),
+            0x804e_2e80,
+            "premultiplied halo 12px from centre"
+        );
+        assert_eq!(argb(52, 52), 0xff65_0ceb);
+        let mut larger = agent_desktop_core::CursorOverlayStyle::default();
+        larger.set_size(4.0);
+        update(&CursorOverlayControl::enable("codex-proof".into(), larger)).unwrap();
+        hotspot(184);
+        update(&CursorOverlayControl::enable(
+            "codex-proof".into(),
+            Default::default(),
+        ))
+        .unwrap();
+        hotspot(46);
+    } else {
+        assert!(
+            covers(6, 6) && covers(1, 1),
+            "the dart and its tip are shown"
+        );
+        assert!(
+            !covers(15, 0) && !covers(0, 15) && !covers(15, 15),
+            "corners are cut away"
+        );
+    }
     update(&CursorOverlayControl::disable("codex-proof".into())).expect("teardown");
 }
 

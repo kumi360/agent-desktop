@@ -15,9 +15,12 @@ pub const CURSOR_MOTION_BUDGET_MS: u64 = 700;
 const _: () =
     assert!(CURSOR_ANNOUNCE_LEAD_MS + CURSOR_MOTION_BUDGET_MS + 200 <= CURSOR_ARRIVAL_TIMEOUT_MS);
 
-/// How long the macOS cursor in quiet mode waits after a settled step
-/// before it rests. A narrated session keeps its cursor visible.
-pub const CURSOR_THINK_DELAY_MS: u64 = 700;
+/// How long the quiet cursor waits after a settled step before it rests.
+/// A narrated session keeps its cursor visible.
+pub const CURSOR_QUIET_REST_MS: u64 = 700;
+
+/// Original public name retained for callers using the previous API.
+pub const CURSOR_THINK_DELAY_MS: u64 = CURSOR_QUIET_REST_MS;
 
 /// How long a session's opening note, "Starting session: ...", stays on
 /// screen at the centre of the main display before the first step.

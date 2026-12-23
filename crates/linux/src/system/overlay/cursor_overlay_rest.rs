@@ -3,8 +3,8 @@
 
 use super::{OWNER, draw::Overlay, error, is_overlay, motion, tag};
 use agent_desktop_core::{
-    AMBIENT_CURSOR_ID, AdapterError, CURSOR_IDLE_REST_MS, CURSOR_THINK_DELAY_MS,
-    CursorOverlayControl, Deadline, FileLock, Point, cursor_quiet_requested,
+    AMBIENT_CURSOR_ID, AdapterError, CURSOR_IDLE_REST_MS, CURSOR_QUIET_REST_MS,
+    CursorOverlayControl, Deadline, FileLock, cursor_quiet_requested,
 };
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use x11rb::protocol::xproto::{Atom, AtomEnum, ConnectionExt, MapState, PropMode, Window};
@@ -12,7 +12,7 @@ use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 
 const REST: &[u8] = b"_AGENT_DESKTOP_CURSOR_REST";
-const POLL_MS: u64 = CURSOR_THINK_DELAY_MS;
+const POLL_MS: u64 = CURSOR_QUIET_REST_MS;
 
 fn clock() -> u64 {
     SystemTime::now()
@@ -58,7 +58,7 @@ pub(super) fn arm(
     } else if control.is_travel() {
         2500
     } else {
-        CURSOR_THINK_DELAY_MS
+        CURSOR_QUIET_REST_MS
     };
     let now = clock();
     let prior = read(c, window, key).filter(|(token, until)| *token > 0 && *until > now);
@@ -101,7 +101,7 @@ pub(super) fn watch(display: String, window: Window, token: u64) -> Result<(), A
 }
 
 fn retire(display: &str, window: Window, token: u64) -> Result<Option<u64>, AdapterError> {
-    let (connection, _) = super::connect(display)?;
+    let (connection, index) = super::connect(display)?;
     let key = atom(&connection, REST)?;
     let Some((current, until)) = read(&connection, window, key) else {
         return Ok(None);
@@ -131,10 +131,9 @@ fn retire(display: &str, window: Window, token: u64) -> Result<Option<u64>, Adap
     let overlay = Overlay {
         connection,
         window,
-        point: Point {
-            x: f64::from(geometry.x),
-            y: f64::from(geometry.y),
-        },
+        point: super::draw::retained_point(&geometry),
+        screen: index,
+        inset: 0,
     };
     if attrs.map_state == MapState::VIEWABLE {
         motion::fade(Some(&overlay), None, false)?;

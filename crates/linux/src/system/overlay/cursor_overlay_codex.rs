@@ -7,15 +7,65 @@ use x11rb::connection::Connection;
 use x11rb::protocol::shape::{ConnectionExt as _, SK, SO};
 use x11rb::protocol::xproto::*;
 
+/// Uncomposited darts are at most 68 px square at 4x. A composited dart
+/// always occupies a larger square with the hotspot at its exact centre.
+/// This preserves the landing between CLI calls, even across scale changes.
+const GLOW_INSET: u16 = 46;
+
+pub(in super::super) fn retained_point(geometry: &GetGeometryReply) -> agent_desktop_core::Point {
+    let inset = if geometry.width == geometry.height && geometry.width >= 2 * GLOW_INSET {
+        f64::from(geometry.width / 2)
+    } else {
+        0.0
+    };
+    agent_desktop_core::Point {
+        x: f64::from(geometry.x) + inset,
+        y: f64::from(geometry.y) + inset,
+    }
+}
+
+/// Premultiplied ARGB using the same radial falloff as the Windows renderer.
+fn glow(side: u16, polygon: &[Point], scale: f64) -> Vec<u8> {
+    let n = usize::from(side);
+    let mut data = vec![0u8; n * n * 4];
+    let cx = polygon.iter().map(|p| f64::from(p.x)).sum::<f64>() / 4.0;
+    let cy = polygon.iter().map(|p| f64::from(p.y)).sum::<f64>() / 4.0;
+    let factor = -0.5 / (11.6 * scale).powi(2);
+    let limit = (36.0 * scale).powi(2);
+    for (i, pixel) in data.chunks_exact_mut(4).enumerate() {
+        let dx = (i % n) as f64 + 0.5 - cx;
+        let dy = (i / n) as f64 + 0.5 - cy;
+        let d2 = dx * dx + dy * dy;
+        if d2 < limit {
+            let alpha = 0.86 * (d2 * factor).exp();
+            let channel = |value: f64| (value * alpha).round() as u32;
+            let argb = (channel(255.0) << 24)
+                | (channel(155.0) << 16)
+                | (channel(92.0) << 8)
+                | channel(255.0);
+            pixel.copy_from_slice(&argb.to_ne_bytes());
+        }
+    }
+    data
+}
+
 impl Overlay {
-    /// Paints the codex look: a purple navigation dart with a white rim, tip up
-    /// and to the left at the window origin. Its colours are fixed, so `--accent`,
-    /// `--fill` and `--rim` never recolour it. X11 without a compositor cannot
-    /// blend alpha, so the soft glow and the heading turn stay macOS only.
-    pub(super) fn paint_codex(&self, scale: f64) -> Result<(), AdapterError> {
+    /// Keep the original shaped dart when there is no compositor to blend alpha.
+    pub(super) fn paint_codex(&mut self, scale: f64) -> Result<(), AdapterError> {
         let connection = &self.connection;
-        let side = (CODEX_SIDE * scale).ceil() as u16;
-        let polygon = codex_dart(scale);
+        let composited = crate::system::x11::capture::compositing::read(connection, self.screen)
+            .unwrap_or(false);
+        let mut polygon = codex_dart(scale);
+        let side = if composited {
+            self.inset = (f64::from(GLOW_INSET) * scale.max(1.0)).ceil() as u16;
+            for p in &mut polygon {
+                p.x += self.inset as i16;
+                p.y += self.inset as i16;
+            }
+            self.inset * 2
+        } else {
+            (CODEX_SIDE * scale).ceil() as u16
+        };
         let rim = ((CODEX_RIM + CODEX_ROUND) * 2.0 * scale).round().max(1.0) as u32;
         let round = ((CODEX_ROUND * 2.0 * scale).round().max(1.0)) as u32;
         let mut outline = polygon.clone();
@@ -50,9 +100,14 @@ impl Overlay {
             width: side,
             height: side,
         };
-        connection
-            .poly_fill_rectangle(pixmap, gc, &[all])
-            .map_err(error)?;
+        if composited {
+            let mut pixels = glow(side, &polygon, scale);
+            super::super::visual::upload(connection, pixmap, gc, side, &mut pixels)?;
+        } else {
+            connection
+                .poly_fill_rectangle(pixmap, gc, &[all])
+                .map_err(error)?;
+        }
         connection
             .poly_fill_rectangle(mask, mask_gc, &[all])
             .map_err(error)?;
@@ -102,8 +157,9 @@ impl Overlay {
             .map_err(error)?
             .check()
             .map_err(error)?;
+        let shape = if composited { x11rb::NONE } else { mask };
         connection
-            .shape_mask(SO::SET, SK::BOUNDING, self.window, 0, 0, mask)
+            .shape_mask(SO::SET, SK::BOUNDING, self.window, 0, 0, shape)
             .map_err(error)?
             .check()
             .map_err(error)?;

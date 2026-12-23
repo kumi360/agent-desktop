@@ -113,6 +113,18 @@ fn live_x11_narrated_travel_repeats_and_keeps_private_captures_clear() {
     };
     update(&travel(at, None)).unwrap();
     let cursor = owned(&c, root, OWNER)[0];
+    c.change_window_attributes(
+        cursor,
+        &ChangeWindowAttributesAux::new().event_mask(EventMask::STRUCTURE_NOTIFY),
+    )
+    .unwrap()
+    .check()
+    .unwrap();
+    let inset = if crate::system::x11::capture::compositing::read(&c, index).unwrap() {
+        46
+    } else {
+        0
+    };
     let text = "Starting session: Comparing Grapher templates for a geometry lesson. "
         .chars()
         .cycle()
@@ -132,6 +144,22 @@ fn live_x11_narrated_travel_repeats_and_keeps_private_captures_clear() {
         update(&narrated).unwrap();
         assert!(start.elapsed() >= Duration::from_millis(450));
         assert_eq!(owned(&c, root, OWNER), vec![cursor]);
+        while let Some(event) = c.poll_for_event().unwrap() {
+            if let x11rb::protocol::Event::ConfigureNotify(frame) = event {
+                let (x, y) = (frame.x + inset, frame.y + inset);
+                assert!(
+                    x >= 0 && (x as u16) < screen.width_in_pixels,
+                    "horizontal overshoot at {x}"
+                );
+                assert!(
+                    y >= 0 && (y as u16) < screen.height_in_pixels,
+                    "vertical overshoot at {y}"
+                );
+            }
+        }
+        let arrival = c.get_geometry(cursor).unwrap().reply().unwrap();
+        assert_eq!(f64::from(arrival.x + inset), destination.x);
+        assert_eq!(f64::from(arrival.y + inset), destination.y);
         let captions = owned(&c, root, CAPTION);
         assert_eq!(captions.len(), 1);
         let caption = captions[0];

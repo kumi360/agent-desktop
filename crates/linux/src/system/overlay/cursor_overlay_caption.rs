@@ -7,8 +7,8 @@ use x11rb::connection::Connection;
 use x11rb::protocol::randr::ConnectionExt as _;
 use x11rb::protocol::shape::{ConnectionExt as _, SK, SO};
 use x11rb::protocol::xproto::{
-    AtomEnum, ClipOrdering, ConfigureWindowAux, ConnectionExt, CreateGCAux, ImageFormat,
-    ImageOrder, PropMode, Rectangle, Screen, StackMode,
+    AtomEnum, ClipOrdering, ConfigureWindowAux, ConnectionExt, CreateGCAux, PropMode, Rectangle,
+    Screen, StackMode,
 };
 use x11rb::wrapper::ConnectionExt as _;
 
@@ -159,11 +159,6 @@ fn paint(surface: &Overlay, pixels: text::Pixels) -> Result<(), AdapterError> {
         radius,
         mut data,
     } = pixels;
-    if (connection.setup().image_byte_order == ImageOrder::LSB_FIRST)
-        != cfg!(target_endian = "little")
-    {
-        data.chunks_exact_mut(4).for_each(|pixel| pixel.reverse());
-    }
     let pixmap = connection.generate_id().map_err(error)?;
     let gc = connection.generate_id().map_err(error)?;
     connection
@@ -176,27 +171,7 @@ fn paint(surface: &Overlay, pixels: text::Pixels) -> Result<(), AdapterError> {
         .map_err(error)?
         .check()
         .map_err(error)?;
-    let stride = usize::from(width) * 4;
-    let budget = usize::from(connection.setup().maximum_request_length) * 4;
-    let rows = (budget.saturating_sub(32) / stride).max(1);
-    for (i, chunk) in data.chunks(stride * rows).enumerate() {
-        connection
-            .put_image(
-                ImageFormat::Z_PIXMAP,
-                pixmap,
-                gc,
-                width,
-                (chunk.len() / stride) as u16,
-                0,
-                (i * rows) as i16,
-                0,
-                32,
-                chunk,
-            )
-            .map_err(error)?
-            .check()
-            .map_err(error)?;
-    }
+    super::visual::upload(connection, pixmap, gc, width, &mut data)?;
     connection
         .configure_window(
             surface.window,

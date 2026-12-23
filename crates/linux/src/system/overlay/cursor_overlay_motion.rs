@@ -137,7 +137,23 @@ fn slide(
     else {
         return place(cursor, caption, to);
     };
-    let motion = CursorMotion::shaped(cursor.point.clone(), to.clone(), profile, 0);
+    use x11rb::connection::Connection;
+    let screen = &cursor.connection.setup().roots[cursor.screen];
+    let shape = |p| CursorMotion::shaped(cursor.point.clone(), to.clone(), p, 0);
+    let mut motion = shape(profile);
+    let outside = |p: Point| {
+        p.x.round() < 0.0
+            || p.y.round() < 0.0
+            || p.x.round() >= f64::from(screen.width_in_pixels)
+            || p.y.round() >= f64::from(screen.height_in_pixels)
+    };
+    if (0..motion.duration_ms()).any(|ms| outside(motion.sample(ms))) {
+        let mut direct = profile.clone();
+        direct.set_overshoot(0.0);
+        direct.set_tremor(0.0);
+        direct.set_bow(0.0);
+        motion = shape(&direct);
+    }
     frames(motion.duration_ms(), |elapsed| {
         place(cursor, caption, &motion.sample(elapsed))
     })?;
@@ -147,7 +163,7 @@ fn slide(
 
 pub(super) fn show(
     display: &str,
-    cursor: &Overlay,
+    cursor: &mut Overlay,
     control: &CursorOverlayControl,
     fresh: bool,
 ) -> Result<(), AdapterError> {
@@ -160,6 +176,7 @@ pub(super) fn show(
     {
         return Ok(());
     }
+    cursor.paint(style)?;
     let to = instruction
         .map(|i| {
             i.drag_from()
@@ -167,7 +184,6 @@ pub(super) fn show(
                 .unwrap_or_else(|| i.destination())
         })
         .unwrap_or(&cursor.point);
-    cursor.paint(style)?;
     cursor.move_to(&cursor.point)?;
     let opening = control.is_enable() && control.session_id() != AMBIENT_CURSOR_ID;
     let message = if control.is_travel() || opening || instruction.is_some_and(|i| i.is_narrated())

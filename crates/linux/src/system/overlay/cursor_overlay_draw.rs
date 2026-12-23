@@ -9,11 +9,14 @@ use super::error;
 
 #[path = "cursor_overlay_codex.rs"]
 mod codex;
+pub(super) use codex::retained_point;
 
 pub(super) struct Overlay {
     pub(super) connection: RustConnection,
     pub(super) window: Window,
     pub(super) point: CursorPoint,
+    pub(super) screen: usize,
+    pub(super) inset: u16,
 }
 
 impl Overlay {
@@ -97,6 +100,8 @@ impl Overlay {
                 connection,
                 window,
                 point,
+                screen: index,
+                inset: 0,
             },
             index,
         ))
@@ -107,8 +112,8 @@ impl Overlay {
             .configure_window(
                 self.window,
                 &ConfigureWindowAux::new()
-                    .x(point.x.round() as i32)
-                    .y(point.y.round() as i32)
+                    .x((point.x.round() as i32).saturating_sub(i32::from(self.inset)))
+                    .y((point.y.round() as i32).saturating_sub(i32::from(self.inset)))
                     .stack_mode(StackMode::ABOVE),
             )
             .map_err(error)?;
@@ -132,10 +137,11 @@ impl Overlay {
         Ok(())
     }
 
-    pub(super) fn paint(&self, style: &CursorOverlayStyle) -> Result<(), AdapterError> {
+    pub(super) fn paint(&mut self, style: &CursorOverlayStyle) -> Result<(), AdapterError> {
         if !style.images().is_empty() {
             return Err(AdapterError::not_supported("custom cursor images on X11"));
         }
+        self.inset = 0;
         if style.look() == CursorLook::Codex {
             return self.paint_codex(style.size());
         }
