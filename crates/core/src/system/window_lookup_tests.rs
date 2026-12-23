@@ -199,3 +199,80 @@ fn two_document_windows_stay_ambiguous() {
     .unwrap_err();
     assert!(matches!(error, AppError::Adapter(ref e) if e.code == ErrorCode::AmbiguousTarget));
 }
+
+fn shadow(id: &str, width: f64, height: f64) -> WindowInfo {
+    let mut window = sized(id, width, height);
+    window.state.accessible = false;
+    window
+}
+
+fn picked(candidates: Vec<WindowInfo>) -> Result<String, AppError> {
+    select_window(
+        candidates,
+        crate::AdapterError::new(ErrorCode::WindowNotFound, "none"),
+        "ambiguous",
+    )
+    .map(|window| window.id)
+}
+
+#[test]
+fn a_visible_shadow_never_hides_the_alert_reported_as_off_screen() {
+    let mut alert = sized("w-alert", 260.0, 200.0);
+    alert.state.visible = Some(false);
+    for candidates in [
+        vec![shadow("w-shadow", 300.0, 240.0), alert.clone()],
+        vec![alert, shadow("w-shadow", 300.0, 240.0)],
+    ] {
+        assert_eq!(picked(candidates).unwrap(), "w-alert");
+    }
+}
+
+#[test]
+fn dropping_shadows_keeps_the_order_of_the_remaining_rules() {
+    let big = || shadow("w-shadow", 900.0, 700.0);
+    let mut hidden = sized("w-hidden", 760.0, 560.0);
+    hidden.state.visible = Some(false);
+    let mut focused = sized("w-focused", 600.0, 400.0);
+    focused.state.is_focused = true;
+    let document = || sized("w-doc", 760.0, 560.0);
+    let tools = sized("w-tools", 53.0, 48.0);
+
+    assert_eq!(picked(vec![big(), hidden, document()]).unwrap(), "w-doc");
+    assert_eq!(
+        picked(vec![big(), document(), focused]).unwrap(),
+        "w-focused"
+    );
+    assert_eq!(picked(vec![big(), tools, document()]).unwrap(), "w-doc");
+}
+
+#[test]
+fn two_accessible_documents_stay_ambiguous_beside_a_shadow() {
+    let error = picked(vec![
+        shadow("w-shadow", 900.0, 700.0),
+        sized("w-a", 760.0, 560.0),
+        sized("w-b", 600.0, 400.0),
+    ])
+    .unwrap_err();
+    let AppError::Adapter(error) = error else {
+        panic!("expected adapter error");
+    };
+    assert_eq!(error.code, ErrorCode::AmbiguousTarget);
+    assert_eq!(error.details.unwrap()["candidate_count"], 2);
+}
+
+#[test]
+fn windows_that_are_all_inaccessible_follow_the_previous_rules() {
+    let mut hidden = shadow("w-hidden", 760.0, 560.0);
+    hidden.state.visible = Some(false);
+    assert_eq!(
+        picked(vec![hidden, shadow("w-seen", 760.0, 560.0)]).unwrap(),
+        "w-seen"
+    );
+    assert!(
+        picked(vec![
+            shadow("w-a", 760.0, 560.0),
+            shadow("w-b", 600.0, 400.0)
+        ])
+        .is_err()
+    );
+}

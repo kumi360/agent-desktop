@@ -187,3 +187,67 @@ fn visible_without_bounds_agrees_with_the_visibility_gate_for_every_state() {
         }
     }
 }
+
+fn enabled_status(
+    role: &str,
+    enabled: Option<bool>,
+    request: &ActionRequest,
+    available: &[&str],
+) -> ActionabilityStatus {
+    let mut shown = evidence(Some(false), Some(rect()));
+    shown.state.role = role.into();
+    shown.state.enabled = enabled;
+    shown.available_actions = available.iter().map(|name| (*name).to_owned()).collect();
+    build_report(
+        StabilityExpectation::permissive(rect().bounds_hash()),
+        &shown,
+        request,
+        None,
+        crate::Deadline::standard().expect("a deadline"),
+    )
+    .expect("a report")
+    .checks
+    .into_iter()
+    .find(|found| found.check == "enabled")
+    .expect("an enabled check")
+    .status
+}
+
+#[test]
+fn only_a_menu_item_pressed_without_the_pointer_passes_with_an_unknown_enabled_state() {
+    let headless = ActionRequest::headless(Action::Click);
+    let headed = ActionRequest::headed(Action::Click);
+    assert_eq!(
+        enabled_status("menuitem", None, &headless, CLICK),
+        ActionabilityStatus::Pass
+    );
+    for (role, request, available) in [
+        ("menuitem", &headed, CLICK),
+        ("menuitem", &headless, &[][..]),
+        ("button", &headless, CLICK),
+        ("checkbox", &headless, CLICK),
+        ("menubaritem", &headless, CLICK),
+    ] {
+        assert_eq!(
+            enabled_status(role, None, request, available),
+            ActionabilityStatus::Unknown,
+            "{role} {available:?}"
+        );
+    }
+}
+
+#[test]
+fn a_known_disabled_element_is_refused_whatever_its_role() {
+    for role in ["menuitem", "button", "checkbox"] {
+        for request in [
+            ActionRequest::headless(Action::Click),
+            ActionRequest::headed(Action::Click),
+        ] {
+            assert_eq!(
+                enabled_status(role, Some(false), &request, CLICK),
+                ActionabilityStatus::Fail,
+                "{role}"
+            );
+        }
+    }
+}

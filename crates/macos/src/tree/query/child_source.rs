@@ -254,3 +254,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "child_refusal_tests.rs"]
+mod refusal_tests;

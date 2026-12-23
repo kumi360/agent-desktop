@@ -214,3 +214,17 @@ fn a_window_without_an_accessibility_element_is_not_reported_as_missing() {
     assert!(error.message.contains("exists"));
     assert_ne!(error.code, agent_desktop_core::ErrorCode::WindowNotFound);
 }
+
+#[test]
+fn a_known_title_is_kept_only_while_core_graphics_gives_none() {
+    let mut live = record("TextEdit", 10, "Live title", 100);
+    let title = |listed: &str, live: &WindowRecord| {
+        window_info_from_record(&win("w-100", 10, listed), live)
+            .unwrap()
+            .title
+    };
+    assert_eq!(title("Listed title", &live), "Live title");
+    live.title = None;
+    assert_eq!(title("Listed title", &live), "Listed title");
+    assert_eq!(title("", &live), "TextEdit");
+}

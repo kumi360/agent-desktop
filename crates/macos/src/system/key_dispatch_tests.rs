@@ -114,3 +114,29 @@ fn an_unresolvable_key_fails_before_any_focus_change() {
         error.message
     );
 }
+
+#[test]
+fn only_headless_command_and_control_shortcuts_need_an_active_app() {
+    let headless = agent_desktop_core::InteractionPolicy::headless();
+    let headed = agent_desktop_core::InteractionPolicy::headed();
+    for modifiers in [
+        vec![Modifier::Meta],
+        vec![Modifier::Ctrl],
+        vec![Modifier::Shift, Modifier::Meta],
+        vec![Modifier::Alt, Modifier::Ctrl],
+    ] {
+        let shortcut = key("s", modifiers);
+        assert!(needs_active_app(&shortcut, headless), "{shortcut:?}");
+        assert!(!needs_active_app(&shortcut, headed), "{shortcut:?}");
+    }
+    for modifiers in [
+        vec![],
+        vec![Modifier::Shift],
+        vec![Modifier::Alt],
+        vec![Modifier::Alt, Modifier::Shift],
+    ] {
+        let plain = key("s", modifiers);
+        assert!(!needs_active_app(&plain, headless), "{plain:?}");
+        assert!(!needs_active_app(&plain, headed), "{plain:?}");
+    }
+}

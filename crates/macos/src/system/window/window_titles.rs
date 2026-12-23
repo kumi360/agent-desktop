@@ -39,3 +39,7 @@ fn name_untitled_with(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "window_titles_tests.rs"]
+mod tests;

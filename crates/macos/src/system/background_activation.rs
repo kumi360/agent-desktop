@@ -110,3 +110,7 @@ fn post(identity: ProcessIdentity, active: bool) -> bool {
     matches!(identity.still_matches(), Ok(true))
         && crate::system::appkit_bridge::post_activation_event(identity.pid(), active)
 }
+
+#[cfg(test)]
+#[path = "background_activation_tests.rs"]
+mod tests;

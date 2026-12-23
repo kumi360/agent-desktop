@@ -49,3 +49,19 @@ fn non_pointer_headed_actions_do_not_probe_menu_ancestry() {
         agent_desktop_core::HeadedRequirement::FocusedWindow
     );
 }
+
+#[test]
+fn an_unavailable_menu_item_is_refused_as_not_delivered_and_safe_to_retry() {
+    let error = stayed_disabled();
+    assert_eq!(error.code, ErrorCode::ActionFailed);
+    assert_eq!(error.details.unwrap()["kind"], "menu_item_disabled");
+    assert_eq!(
+        error.disposition,
+        agent_desktop_core::DeliverySemantics::not_delivered()
+    );
+    assert_eq!(
+        error.disposition.retry(),
+        agent_desktop_core::RetryDisposition::Safe
+    );
+    assert!(error.suggestion.is_some());
+}
