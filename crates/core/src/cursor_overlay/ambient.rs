@@ -78,8 +78,8 @@ fn saved_preference() -> Option<CursorOverlayConfig> {
         crate::storage::private_file::read_private_bounded(&path, MAX_PREFERENCE_BYTES).ok()?;
     serde_json::from_slice::<CursorOverlayConfig>(&bytes)
         .ok()
-        .and_then(|config| config.validated().ok())
-        .map(|config| config.with_multi_agent(false).without_label())
+        .and_then(|config| config.without_label().validated().ok())
+        .map(|config| config.with_multi_agent(false))
 }
 
 #[cfg(test)]

@@ -38,7 +38,7 @@ pub(super) fn narration(entry: &RefEntry, action: &Action) -> String {
         Action::Toggle => phrase("Switching"),
         Action::Check => phrase("Turning on"),
         Action::Uncheck => phrase("Turning off"),
-        Action::Scroll(direction, _) => scrolling(direction, place),
+        Action::Scroll(direction, _) => scrolling(direction, name.as_deref(), app),
         Action::ScrollTo => phrase("Scrolling to"),
         Action::PressKey(_) | Action::KeyDown(_) | Action::KeyUp(_) => {
             within("Pressing keys", "in", place)
@@ -59,16 +59,16 @@ fn is_text(role: &str) -> bool {
     matches!(role, "textfield" | "textarea" | "searchfield")
 }
 
-fn scrolling(direction: &Direction, target: Option<&str>) -> String {
+fn scrolling(direction: &Direction, name: Option<&str>, app: Option<&str>) -> String {
     let way = match direction {
         Direction::Up => "up",
         Direction::Down => "down",
         Direction::Left => "left",
         Direction::Right => "right",
     };
-    match target {
-        Some(target) => format!("Scrolling {target} {way}"),
-        None => format!("Scrolling {way}"),
+    match name {
+        Some(name) => format!("Scrolling {name} {way}"),
+        None => within(&format!("Scrolling {way}"), "in", app),
     }
 }
 

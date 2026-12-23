@@ -4,7 +4,10 @@ use agent_desktop_core::{
 };
 use std::time::{Duration, Instant};
 
-use crate::{system::background_activation::BackgroundActivation, tree::AXElement};
+use crate::{
+    system::background_activation::{self, BackgroundActivation},
+    tree::AXElement,
+};
 
 #[path = "key_dispatch_menu.rs"]
 mod menu;
@@ -61,6 +64,7 @@ fn press_for_app(
     };
     require_focused_element(&app, policy, deadline)?;
     crate::system::process::process_identity::require_core(&process)?;
+    background_activation::ensure_not_interrupted()?;
     crate::input::keyboard::synthesize_key(combo, Some(pid), deadline)?;
     post_delivery_process_result(
         &process,

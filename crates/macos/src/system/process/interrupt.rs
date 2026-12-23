@@ -17,8 +17,9 @@ const GRACE_POLL: libc::timespec = libc::timespec {
 };
 
 /// Makes SIGHUP, SIGINT and SIGTERM stop the tracked subprocess group, and wait for a held change to be
-/// undone, before they end this process. Only the command-line binary calls it, so a host application that
-/// loads the library keeps its own handlers.
+/// undone, before they end this process. The command-line binary calls it at start, and running a sandbox
+/// provider script calls it too. A host application that loads the library and runs no provider script keeps
+/// its own handlers.
 pub fn forward_to_active_group() {
     INSTALL.call_once(install);
 }

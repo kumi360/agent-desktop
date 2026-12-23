@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use crate::system::process::{interrupt::SignalHold, process_identity::ProcessIdentity};
 
 const ACTIVATION_LIMIT: Duration = Duration::from_millis(250);
+const BUSY_LIMIT: Duration = Duration::from_millis(3_000);
 const REFRESH_LIMIT: Duration = Duration::from_millis(1500);
 const REFRESH_PAUSE: Duration = Duration::from_millis(30);
 const POLL_PAUSE: Duration = Duration::from_millis(5);
@@ -52,20 +53,66 @@ impl BackgroundActivation {
             identity,
             _hold: hold,
         };
-        poll_until(deadline, ACTIVATION_LIMIT, POLL_PAUSE, || {
-            believes_active(identity.pid(), deadline)
-        })?;
+        settle(deadline, || believes_active(identity.pid(), deadline))?;
         Ok(Some(activation))
     }
+}
+
+/// Waits for the app to report itself active. An app busy with its own
+/// activation answers nothing for a while, and repeating the command would only
+/// activate it again, so that silence is waited out. An app that does answer,
+/// but never as active, is left as it is after a short while.
+fn settle(
+    deadline: Deadline,
+    mut active: impl FnMut() -> Result<bool, AdapterError>,
+) -> Result<bool, AdapterError> {
+    let mut first_answer = None;
+    poll_until(deadline, BUSY_LIMIT, POLL_PAUSE, || {
+        let Some(active) = unless_busy(active(), deadline)? else {
+            return Ok(false);
+        };
+        let answered = *first_answer.get_or_insert_with(Instant::now);
+        Ok(active || answered.elapsed() >= ACTIVATION_LIMIT)
+    })
+}
+
+/// `None` when the app did not answer in time although the command still has
+/// time left.
+fn unless_busy(
+    read: Result<bool, AdapterError>,
+    deadline: Deadline,
+) -> Result<Option<bool>, AdapterError> {
+    match read {
+        Ok(value) => Ok(Some(value)),
+        Err(error) if error.code == ErrorCode::Timeout && !deadline.remaining().is_zero() => {
+            Ok(None)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// Refuses to go on once a signal asked the command to stop. Called right
+/// before a press, because a held signal no longer ends the process by itself.
+pub(crate) fn ensure_not_interrupted() -> Result<(), AdapterError> {
+    if SignalHold::interrupted() {
+        return Err(AdapterError::new(
+            ErrorCode::ActionFailed,
+            "The command was interrupted before anything was pressed",
+        )
+        .with_disposition(DeliverySemantics::not_delivered()));
+    }
+    Ok(())
 }
 
 /// Waits until `ready` holds. An app that just became active revalidates its
 /// menu items on its own, but at most about once a second.
 pub(crate) fn menus_refreshed(
     deadline: Deadline,
-    ready: impl FnMut() -> Result<bool, AdapterError>,
+    mut ready: impl FnMut() -> Result<bool, AdapterError>,
 ) -> Result<bool, AdapterError> {
-    poll_until(deadline, REFRESH_LIMIT, REFRESH_PAUSE, ready)
+    poll_until(deadline, REFRESH_LIMIT, REFRESH_PAUSE, || {
+        Ok(unless_busy(ready(), deadline)?.unwrap_or(false))
+    })
 }
 
 /// Undoes the activation. The app was in the background when it began, so an
@@ -106,17 +153,11 @@ fn poll_until(
 ) -> Result<bool, AdapterError> {
     let end = Instant::now() + deadline.remaining_slice(limit)?;
     loop {
-        if SignalHold::interrupted() {
-            return Err(AdapterError::new(
-                ErrorCode::ActionFailed,
-                "The command was interrupted before anything was pressed",
-            ));
-        }
-        if ready()? {
-            return Ok(true);
-        }
-        if Instant::now() >= end {
-            return Ok(false);
+        ensure_not_interrupted()?;
+        let ready = ready()?;
+        ensure_not_interrupted()?;
+        if ready || Instant::now() >= end {
+            return Ok(ready);
         }
         std::thread::sleep(pause.min(deadline.remaining()));
     }

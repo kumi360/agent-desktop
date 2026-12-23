@@ -88,6 +88,9 @@ agent-desktop list-windows --app "TextEdit"
 
 - A document that already has a file saves at once and opens no sheet. Check the file or the window title.
 - The name field takes a file name, not a path. The document is saved in the folder the sheet shows.
+- Compare the new window title with the name you set. A click that returns `ok` does not prove the name was kept: TextEdit has on rare occasions saved under a name taken from the text, in its iCloud folder. If the title differs, treat the save as failed and find that file before you retry.
+- The sheet can show `Documents` for a folder in iCloud. If the location matters, check that the file is on the path you expect.
+- While a sheet is open, `--window-id` takes the document window's id. The key goes to the sheet.
 - With several documents open, use `press cmd+s --window-id w-123`, so the key cannot reach another document. An app that autosaves, such as TextEdit, can still write its other edited documents at the same moment.
 - To cancel the sheet, click its Cancel button or use `press cmd+.`. A background `press escape` does not close it.
 - `press` reports `delivered_unverified`. An open sheet, a new title or a changed file is the proof.
