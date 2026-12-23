@@ -35,7 +35,7 @@ mod imp {
         deadline: Deadline,
     ) -> Result<DeliveryOutcome, AdapterError> {
         let mut delivery = crate::actions::DeliveryTracker::default();
-        for attempt in 0..MAX_ANCESTOR_SCROLLS {
+        for attempt in 0..=MAX_ANCESTOR_SCROLLS {
             let Some(direction) = direction_to_viewport(element, deadline)
                 .map_err(|error| delivery.annotate(error))?
             else {
@@ -53,6 +53,9 @@ mod imp {
                     DeliveryOutcome::DeliveredVerified
                 });
             };
+            if attempt == MAX_ANCESTOR_SCROLLS {
+                break;
+            }
             let parent = crate::actions::scroll_read::element(element, "AXParent", deadline)
                 .map_err(|error| delivery.annotate(error))?
                 .ok_or_else(|| {

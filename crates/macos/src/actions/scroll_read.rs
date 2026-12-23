@@ -1,8 +1,11 @@
-use agent_desktop_core::{AdapterError, Deadline, ErrorCode};
+use agent_desktop_core::{AdapterError, Deadline, Direction, ErrorCode, Rect};
 
 use crate::tree::AXElement;
 
 const MAX_SCROLL_CHILDREN: usize = 128;
+
+/// AppKit lets content overlap the border of its scroll area by a point.
+const BORDER_OVERLAP: f64 = 2.0;
 
 pub(crate) fn element(
     source: &AXElement,
@@ -16,21 +19,22 @@ pub(crate) fn element(
     result.map_err(|error| read_error(attribute, error))
 }
 
-pub(crate) fn children(
+pub(crate) fn elements(
     element: &AXElement,
+    attribute: &str,
     deadline: Deadline,
 ) -> Result<Vec<AXElement>, AdapterError> {
     prepare(element, deadline)?;
     let result = crate::tree::properties::attributes::copy_ax_array_prefix_result(
         element,
-        "AXChildren",
+        attribute,
         MAX_SCROLL_CHILDREN,
         deadline,
     );
     deadline.ensure_remaining()?;
     let children = result
         .map(|children| children.unwrap_or_default())
-        .map_err(|error| read_error("AXChildren", error))?;
+        .map_err(|error| read_error(attribute, error))?;
     if children.len() == MAX_SCROLL_CHILDREN {
         return Err(AdapterError::new(
             ErrorCode::AppUnresponsive,
@@ -39,6 +43,44 @@ pub(crate) fn children(
         .with_details(serde_json::json!({ "complete": false })));
     }
     Ok(children)
+}
+
+/// Whether everything the scroll area holds already ends inside it on the side
+/// `direction` would reveal. Anything unreadable answers `false`.
+pub(crate) fn content_ends_here(
+    area: &AXElement,
+    direction: &Direction,
+    deadline: Deadline,
+) -> bool {
+    let read = || -> Result<Option<bool>, AdapterError> {
+        let instant = crate::tree::locator_deadline::from_operation(deadline)?;
+        let bounds =
+            |element| crate::tree::element_bounds::read_bounds_with_deadline(element, instant);
+        let Some(viewport) = bounds(area)? else {
+            return Ok(None);
+        };
+        let contents = elements(area, "AXContents", deadline)?;
+        for content in &contents {
+            let Some(content) = bounds(content)? else {
+                return Ok(None);
+            };
+            if !ends_inside(viewport, content, direction) {
+                return Ok(Some(false));
+            }
+        }
+        Ok(Some(!contents.is_empty()))
+    };
+    matches!(read(), Ok(Some(true)))
+}
+
+fn ends_inside(viewport: Rect, content: Rect, direction: &Direction) -> bool {
+    let beyond = match direction {
+        Direction::Down => content.y + content.height - (viewport.y + viewport.height),
+        Direction::Up => viewport.y - content.y,
+        Direction::Right => content.x + content.width - (viewport.x + viewport.width),
+        Direction::Left => viewport.x - content.x,
+    };
+    beyond <= BORDER_OVERLAP
 }
 
 pub(crate) fn string(

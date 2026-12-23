@@ -7,8 +7,10 @@ use crate::tree::AXElement;
 const MAX_SCROLL_AMOUNT: u32 = 1_000;
 
 /// The mechanism that scrolled and whether movement was verified, or `None` when
-/// the scroll bar is disabled because all content already fits. The value of a
-/// disabled bar can still be written, so a changed value would prove nothing.
+/// nothing was sent because no content is left to reveal. The value of a disabled
+/// bar can still be written, so a changed value would prove nothing. An app that
+/// answers a page scroll with an error while its content already ends in view had
+/// nothing to move, so that is an unverified scroll and not a failure.
 pub(crate) fn ax_scroll(
     element: &AXElement,
     direction: &Direction,
@@ -39,10 +41,16 @@ pub(crate) fn ax_scroll(
             return Ok(Some((StepMechanism::SemanticApi, false)));
         }
     }
-    if perform_repeated_action(target, page_action(direction), amount, deadline)
-        .map_err(offer_headed)?
-    {
-        return Ok(Some((StepMechanism::SemanticApi, false)));
+    let content_ends =
+        || crate::actions::scroll_read::content_ends_here(target, direction, deadline);
+    match perform_repeated_action(target, page_action(direction), amount, deadline) {
+        Ok(true) => return Ok(Some((StepMechanism::SemanticApi, false))),
+        Ok(false) if content_ends() => return Ok(None),
+        Ok(false) => {}
+        Err(error) if error.code == ErrorCode::ActionFailed && content_ends() => {
+            return Ok(Some((StepMechanism::SemanticApi, false)));
+        }
+        Err(error) => return Err(offer_headed(error)),
     }
     Err(AdapterError::new(
         ErrorCode::ActionNotSupported,
@@ -236,7 +244,7 @@ fn try_sub_elements(
     amount: u32,
     deadline: Deadline,
 ) -> Result<bool, AdapterError> {
-    let children = crate::actions::scroll_read::children(bar, deadline)?;
+    let children = crate::actions::scroll_read::elements(bar, "AXChildren", deadline)?;
     let subroles = match direction {
         Direction::Down | Direction::Right => &["AXIncrementPage", "AXIncrementArrow"],
         Direction::Up | Direction::Left => &["AXDecrementPage", "AXDecrementArrow"],
