@@ -11,6 +11,8 @@ Import-Module (Join-Path $PSScriptRoot 'NativeDesktop.psm1')
 Import-Module (Join-Path $PSScriptRoot 'Lib.psm1')
 Import-Module (Join-Path $PSScriptRoot 'CursorOverlaySupport.psm1')
 
+. (Join-Path $PSScriptRoot 'HostedCursorCalibration.ps1')
+
 function Read-CaptionInk {
     param([int]$X, [int]$Y)
     # NativeDesktop loads ScreenCapture on the first Get-NativeScreenPixel.
@@ -29,17 +31,19 @@ function Read-CaptionInk {
             -not [AgentDesktopE2E.ScreenCapture]::BitBlt($memory, 0, 0, 80, 16, $screen, $X, $Y, 0x40CC0020)) {
             throw 'Could not read the composited caption'
         }
+        $marker = 0
         $black = 0
         $white = 0
         for ($row = 0; $row -lt 16; $row++) {
             for ($column = 0; $column -lt 80; $column++) {
                 $pixel = [AgentDesktopE2E.ScreenCapture]::GetPixel($memory, $column, $row)
                 if ($pixel -eq [uint32]::MaxValue) { throw 'Caption pixel unavailable' }
+                if ($pixel -eq 0x00FF00) { $marker++ }
                 if ($pixel -eq 0) { $black++ }
                 if (($pixel -band 0xC0C0C0) -eq 0xC0C0C0) { $white++ }
             }
         }
-        return [pscustomobject]@{ Black = $black; White = $white }
+        return [pscustomobject]@{ Black = $black; White = $white; Marker = $marker }
     } finally {
         if ($old -ne [IntPtr]::Zero) { [void][AgentDesktopE2E.ScreenCapture]::SelectObject($memory, $old) }
         if ($bitmap -ne [IntPtr]::Zero) { [void][AgentDesktopE2E.ScreenCapture]::DeleteObject($bitmap) }
@@ -67,6 +71,8 @@ public static extern System.IntPtr SetThreadDpiAwarenessContext(System.IntPtr va
 public static extern bool IsWindowVisible(System.IntPtr window);
 [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
 public static extern int DwmFlush();
+[System.Runtime.InteropServices.DllImport("kernel32.dll")]
+public static extern uint SetThreadExecutionState(uint flags);
 [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError=true)]
 private static extern System.IntPtr OpenInputDesktop(int flags, bool inherit, int access);
 [System.Runtime.InteropServices.DllImport("user32.dll")]
@@ -132,16 +138,18 @@ function Write-CompositionStatus {
 
 function Read-DisplayInk {
     param($Bitmap, $Line)
+    $marker = 0
     $black = 0
     $white = 0
     for ($row = 0; $row -lt 16; $row++) {
         for ($column = 0; $column -lt 80; $column++) {
             $rgb = $Bitmap.GetPixel(($Line.X + $column), ($Line.Y + $row)).ToArgb() -band 0xFFFFFF
+            if ($rgb -eq 0x00FF00) { $marker++ }
             if ($rgb -eq 0) { $black++ }
             if (($rgb -band 0xC0C0C0) -eq 0xC0C0C0) { $white++ }
         }
     }
-    return [pscustomobject]@{ Black = $black; White = $white }
+    return [pscustomobject]@{ Black = $black; White = $white; Marker = $marker }
 }
 
 # The CLI prefers WGC and may fall back to GDI. Never log the response or write an image.
@@ -199,17 +207,26 @@ function Test-HostedCursor {
     $desktop = [AgentDesktopE2E.OverlayObserver]::DesktopStatus()
     Write-Host "Input desktop status=$desktop."
     if ($desktop -ne 'active') { throw 'Active input desktop inaccessible. Live composition remains unverified.' }
+    $pointer = Get-NativeCursorPosition
+    $foreground = Get-NativeForegroundWindowHandle
+    Initialize-CalibrationWindow
+    # ES_DISPLAY_REQUIRED once. No persistent power request or power policy change.
+    $awake = [AgentDesktopE2E.OverlayObserver]::SetThreadExecutionState(2)
+    Write-Host ("Display idle timer reset result=0x{0:X8}" -f $awake)
+    Start-Sleep -Milliseconds 400
+    [void][AgentDesktopE2E.OverlayObserver]::DwmFlush()
+    Assert-DesktopUnchanged -Pointer $pointer -Foreground $foreground
     $baseline = Get-NativeScreenPixel @dart
     if ($baseline -eq $purple -or $baseline -eq [uint32]::MaxValue) { throw 'Ambiguous cursor baseline' }
     $rightBackground = Read-CaptionInk @rightLine
     $leftBackground = Read-CaptionInk @leftLine
     Write-Host ("Baseline COLORREF 0x{0:X6}, right black={1}, white={2}" -f $baseline, $rightBackground.Black, $rightBackground.White)
-    $pointer = Get-NativeCursorPosition
-    $foreground = Get-NativeForegroundWindowHandle
     $binary = (Get-TargetBinary).FilePath
     $before = Read-DisplayFrame $binary $dart $rightLine $leftLine
     $displayOk = $null -ne $before -and $before.Fill -ne $purple
     if ($displayOk) { Write-Host ("Display baseline dart=0x{0:X6}" -f $before.Fill) }
+    Assert-DesktopUnchanged -Pointer $pointer -Foreground $foreground
+    $fresh = Test-LayeredCapture $binary $dart $rightLine $leftLine $pointer $foreground $baseline $before
     Assert-DesktopUnchanged -Pointer $pointer -Foreground $foreground
     $startArgs = @('session', 'start', '--no-trace', '--cursor', '--intro', 'Spherical System')
     $result = Invoke-GuardedAgent -FilePath $binary -ArgumentList $startArgs -RetainedSessionJob $SessionJob -TimeoutSeconds 20
@@ -286,9 +303,10 @@ function Test-HostedCursor {
             $gdiOk = $false
         }
         $rest = Get-RendererRect -RendererId $renderer.Id
-        if ($rest.Right - $rest.Left -ne 108 -or $rest.Bottom - $rest.Top -ne 108) {
-            throw 'Renderer did not contract to the idle cursor surface'
-        }
+        # render.rs surface_extent reserves one pixel beyond the 108 px ripple.
+        $idleWidth = $rest.Right - $rest.Left
+        $idleHeight = $rest.Bottom - $rest.Top
+        Write-Host "Idle renderer at ($($rest.Left),$($rest.Top)), ${idleWidth}x${idleHeight}."
         $idleFill = Get-NativeScreenPixel @sample
         Write-Host ("GDI idle dart=0x{0:X6}, caption black={1}, white={2}" -f $idleFill, $idle.Black, $idle.White)
         if ($idleFill -ne $purple) { $gdiOk = $false }
@@ -305,6 +323,12 @@ function Test-HostedCursor {
             throw 'Could not verify a single persistent session renderer'
         }
         Write-Host "Idle tracked for $($held.ElapsedMilliseconds) ms ($checks GDI and $displayChecks display checks). Pixel results GDI=$gdiOk, display=$displayOk."
+        if ($idleWidth -ne 109 -or $idleHeight -ne 109) {
+            throw 'Renderer did not contract to the idle cursor surface'
+        }
+        if (-not $fresh -and -not ($gdiOk -or $displayOk)) {
+            throw 'Neither capture saw the calibration marker or proved the product overlay. Live composition remains unverified.'
+        }
         if (-not ($gdiOk -or $displayOk)) { throw 'Neither source proved purple fill, black caption, white text and persistence through caption expiry.' }
     } finally {
         Invoke-AgentDesktop -Arguments @('session', 'end', $sessionId) -RequireOk | Out-Null
