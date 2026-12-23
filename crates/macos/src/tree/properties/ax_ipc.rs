@@ -69,7 +69,9 @@ fn prepare_mutation(
     element: &crate::tree::AXElement,
     deadline: impl AxDeadline,
 ) -> Result<Duration, AdapterError> {
-    install_messaging_timeout(element, deadline, mutation_slice)
+    let slice = install_messaging_timeout(element, deadline, mutation_slice)?;
+    crate::system::background_activation::ensure_not_interrupted()?;
+    Ok(slice)
 }
 
 #[cfg(target_os = "macos")]

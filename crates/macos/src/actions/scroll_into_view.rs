@@ -30,13 +30,19 @@ mod imp {
         }
     }
 
+    /// Only a moved scroll bar has a step of known size, at most half of what is
+    /// visible. A far target is then approached in one go, and other mechanisms
+    /// or a target that was passed go one step at a time.
     fn scroll_ancestor_until_visible(
         element: &AXElement,
         deadline: Deadline,
     ) -> Result<DeliveryOutcome, AdapterError> {
         let mut delivery = crate::actions::DeliveryTracker::default();
+        let mut previous = None;
+        let mut overshot = false;
+        let mut known_step = false;
         for attempt in 0..=MAX_ANCESTOR_SCROLLS {
-            let Some(direction) = direction_to_viewport(element, deadline)
+            let Some((direction, distance)) = direction_to_viewport(element, deadline)
                 .map_err(|error| delivery.annotate(error))?
             else {
                 if !visible_through_ancestors(element, deadline)
@@ -56,6 +62,8 @@ mod imp {
             if attempt == MAX_ANCESTOR_SCROLLS {
                 break;
             }
+            overshot |= previous.is_some_and(|earlier| opposite(&earlier, &direction));
+            let amount = if known_step && !overshot { distance } else { 1 };
             let parent = crate::actions::scroll_read::element(element, "AXParent", deadline)
                 .map_err(|error| delivery.annotate(error))?
                 .ok_or_else(|| {
@@ -67,17 +75,19 @@ mod imp {
             let scrolled = crate::actions::scroll::ax_scroll(
                 &parent,
                 &direction,
-                1,
+                amount,
                 InteractionPolicy::headless(),
                 deadline,
             )
             .map_err(|error| delivery.annotate(error))?;
-            if scrolled.is_none() {
+            let Some((_, moved_bar)) = scrolled else {
                 return Err(delivery.annotate(AdapterError::new(
                     ErrorCode::ActionFailed,
                     "Target is outside a scroll area that has nothing to scroll",
                 )));
-            }
+            };
+            known_step = moved_bar;
+            previous = Some(direction);
             delivery.mark_delivered();
         }
         Err(AdapterError::new(
@@ -90,7 +100,7 @@ mod imp {
     fn direction_to_viewport(
         element: &AXElement,
         deadline: Deadline,
-    ) -> Result<Option<Direction>, AdapterError> {
+    ) -> Result<Option<(Direction, u32)>, AdapterError> {
         let instant = crate::tree::locator_deadline::from_operation(deadline)?;
         let bounds = crate::tree::element_bounds::read_bounds_with_deadline(element, instant)?
             .ok_or_else(|| AdapterError::new(ErrorCode::ActionFailed, "Target has no bounds"))?;
@@ -113,7 +123,36 @@ mod imp {
                 .ok_or_else(|| {
                     AdapterError::new(ErrorCode::ActionFailed, "Target viewport has no bounds")
                 })?;
-        Ok(direction_for_visibility(bounds, viewport_bounds))
+        Ok(
+            direction_for_visibility(bounds, viewport_bounds).map(|direction| {
+                let distance = half_pages_away(bounds, viewport_bounds, &direction);
+                (direction, distance)
+            }),
+        )
+    }
+
+    fn opposite(one: &Direction, other: &Direction) -> bool {
+        matches!(
+            (one, other),
+            (Direction::Up, Direction::Down)
+                | (Direction::Down, Direction::Up)
+                | (Direction::Left, Direction::Right)
+                | (Direction::Right, Direction::Left)
+        )
+    }
+
+    /// How many half pages can be scrolled without passing the target, at least
+    /// one.
+    pub(super) fn half_pages_away(target: Rect, viewport: Rect, direction: &Direction) -> u32 {
+        let gap = match direction {
+            Direction::Up => viewport.y - target.y,
+            Direction::Down => target.y + target.height - (viewport.y + viewport.height),
+            Direction::Left => viewport.x - target.x,
+            Direction::Right => target.x + target.width - (viewport.x + viewport.width),
+        };
+        let half = crate::actions::scroll_read::length(viewport, direction) / 2.0;
+        let most = f64::from(crate::actions::scroll::MAX_SCROLL_AMOUNT);
+        (gap / half).clamp(1.0, most) as u32
     }
 
     pub(super) enum ViewportSeed {

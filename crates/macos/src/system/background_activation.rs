@@ -92,7 +92,8 @@ fn unless_busy(
 }
 
 /// Refuses to go on once a signal asked the command to stop. Called right
-/// before a press, because a held signal no longer ends the process by itself.
+/// before every key and accessibility change is sent, because a held signal no
+/// longer ends the process by itself.
 pub(crate) fn ensure_not_interrupted() -> Result<(), AdapterError> {
     if SignalHold::interrupted() {
         return Err(AdapterError::new(

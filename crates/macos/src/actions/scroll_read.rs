@@ -52,25 +52,53 @@ pub(crate) fn content_ends_here(
     direction: &Direction,
     deadline: Deadline,
 ) -> bool {
-    let read = || -> Result<Option<bool>, AdapterError> {
-        let instant = crate::tree::locator_deadline::from_operation(deadline)?;
-        let bounds =
-            |element| crate::tree::element_bounds::read_bounds_with_deadline(element, instant);
-        let Some(viewport) = bounds(area)? else {
-            return Ok(None);
-        };
-        let contents = elements(area, "AXContents", deadline)?;
-        for content in &contents {
-            let Some(content) = bounds(content)? else {
-                return Ok(None);
-            };
-            if !ends_inside(viewport, content, direction) {
-                return Ok(Some(false));
-            }
-        }
-        Ok(Some(!contents.is_empty()))
+    viewport_and_contents(area, deadline).is_some_and(|(viewport, contents)| {
+        contents
+            .into_iter()
+            .all(|content| ends_inside(viewport, content, direction))
+    })
+}
+
+/// The share of the scroll bar's range that moves the content by half of what
+/// is visible, or `None` when the geometry is unknown or everything fits.
+pub(crate) fn half_page(
+    area: &AXElement,
+    direction: &Direction,
+    deadline: Deadline,
+) -> Option<f64> {
+    let (viewport, contents) = viewport_and_contents(area, deadline)?;
+    let longest = contents
+        .into_iter()
+        .map(|content| length(content, direction))
+        .fold(0.0, f64::max);
+    half_page_share(length(viewport, direction), longest)
+}
+
+fn half_page_share(viewport: f64, content: f64) -> Option<f64> {
+    let hidden = content - viewport;
+    (viewport > 0.0 && hidden > 0.0).then(|| viewport / 2.0 / hidden)
+}
+
+pub(crate) fn length(bounds: Rect, direction: &Direction) -> f64 {
+    match direction {
+        Direction::Down | Direction::Up => bounds.height,
+        Direction::Right | Direction::Left => bounds.width,
+    }
+}
+
+/// The bounds of a scroll area and of everything in it, or `None` unless every
+/// one of them can be read.
+fn viewport_and_contents(area: &AXElement, deadline: Deadline) -> Option<(Rect, Vec<Rect>)> {
+    let instant = crate::tree::locator_deadline::from_operation(deadline).ok()?;
+    let bounds = |element: &AXElement| {
+        crate::tree::element_bounds::read_bounds_with_deadline(element, instant)
+            .ok()
+            .flatten()
     };
-    matches!(read(), Ok(Some(true)))
+    let viewport = bounds(area)?;
+    let contents = elements(area, "AXContents", deadline).ok()?;
+    let contents: Vec<Rect> = contents.iter().map(bounds).collect::<Option<_>>()?;
+    (!contents.is_empty()).then_some((viewport, contents))
 }
 
 fn ends_inside(viewport: Rect, content: Rect, direction: &Direction) -> bool {

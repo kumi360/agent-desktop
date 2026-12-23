@@ -84,6 +84,8 @@ fn post_pair(
     total: usize,
 ) -> Result<(), AdapterError> {
     ensure_budget(deadline, total, *delivery)?;
+    crate::system::background_activation::ensure_not_interrupted()
+        .map_err(|error| delivery.annotate(error))?;
     let (down, up) = events;
     let mut release = KeyReleaseGuard {
         event: Some(up),

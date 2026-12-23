@@ -49,13 +49,28 @@ fn try_ready_menu_item(
     };
     let activation =
         crate::system::background_activation::BackgroundActivation::begin(identity, deadline)?;
+    let mut answered = false;
     let enabled = crate::system::background_activation::menus_refreshed(deadline, || {
-        Ok(crate::tree::surface_read::boolean(element, "AXEnabled", end)? != Some(false))
+        answered = false;
+        let enabled = crate::tree::surface_read::boolean(element, "AXEnabled", end)?;
+        answered = true;
+        Ok(enabled != Some(false))
     })?;
-    if !enabled {
-        return Err(stayed_disabled());
+    match (enabled, answered) {
+        (true, _) => Ok(activation),
+        (false, true) => Err(stayed_disabled()),
+        (false, false) => Err(stayed_silent()),
     }
-    Ok(activation)
+}
+
+#[cfg(target_os = "macos")]
+fn stayed_silent() -> AdapterError {
+    AdapterError::timeout(
+        "The app did not answer in time to say whether the menu item is available, so nothing was pressed",
+    )
+    .with_suggestion("The app is busy. Try again once it responds.")
+    .with_details(serde_json::json!({ "kind": "menu_item_unanswered" }))
+    .with_disposition(agent_desktop_core::DeliverySemantics::not_delivered())
 }
 
 #[cfg(target_os = "macos")]

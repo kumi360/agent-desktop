@@ -4,7 +4,9 @@ use agent_desktop_core::{
 
 use crate::tree::AXElement;
 
-const MAX_SCROLL_AMOUNT: u32 = 1_000;
+/// Bar values are rounded, so a smaller change at either end is no movement.
+const SMALLEST_SHIFT: f64 = 1e-6;
+pub(crate) const MAX_SCROLL_AMOUNT: u32 = 1_000;
 
 /// The mechanism that scrolled and whether movement was verified, or `None` when
 /// nothing was sent because no content is left to reveal. The value of a disabled
@@ -34,7 +36,7 @@ pub(crate) fn ax_scroll(
         if perform_repeated_action(&bar, increment_action, amount, deadline)? {
             return Ok(Some((StepMechanism::SemanticApi, false)));
         }
-        if try_value_shift(&bar, direction, amount, deadline)? {
+        if try_value_shift((target, &bar), direction, amount, deadline)? {
             return Ok(Some((StepMechanism::SemanticApi, true)));
         }
         if try_sub_elements(&bar, direction, amount, deadline)? {
@@ -164,8 +166,10 @@ fn partial_scroll_error(
     .with_suggestion("Inspect the current scroll position before deciding whether to retry.")
 }
 
+/// Moves the bar a tenth of its range per step, but never more than half of
+/// what is visible, so that paging through a long list skips nothing.
 fn try_value_shift(
-    bar: &AXElement,
+    (area, bar): (&AXElement, &AXElement),
     direction: &Direction,
     amount: u32,
     deadline: Deadline,
@@ -175,8 +179,11 @@ fn try_value_shift(
     let Some(current) = crate::actions::scroll_read::number(bar, "AXValue", deadline)? else {
         return Ok(false);
     };
-    let next = shifted_value(current, direction, amount);
-    if (next - current).abs() <= f64::EPSILON {
+    let reach = crate::actions::scroll_read::half_page(area, direction, deadline)
+        .map_or(f64::INFINITY, |half| half * f64::from(amount));
+    let shift = shifted_value(current, direction, amount) - current;
+    let next = current + shift.clamp(-reach, reach);
+    if (next - current).abs() <= SMALLEST_SHIFT {
         return Ok(false);
     }
     prepare(bar, deadline)?;
@@ -220,8 +227,8 @@ fn shifted_value(current: f64, direction: &Direction, amount: u32) -> f64 {
 
 fn value_shift_verified(current: f64, observed: f64, direction: &Direction) -> bool {
     match direction {
-        Direction::Down | Direction::Right => observed > current + f64::EPSILON,
-        Direction::Up | Direction::Left => observed < current - f64::EPSILON,
+        Direction::Down | Direction::Right => observed > current + SMALLEST_SHIFT,
+        Direction::Up | Direction::Left => observed < current - SMALLEST_SHIFT,
     }
 }
 
